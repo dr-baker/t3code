@@ -70,6 +70,8 @@ describe("HistorySwipeNavigation", () => {
     ["end", "forward", 130, "release first", true],
     ["end", "back", -130, "next from edge", true],
     ["end", "back", -130, "next reaches edge", false],
+    ["end", "back", -130, "shift held", false],
+    ["end", "back", -130, "shift pressed during swipe", false],
     ["end", "back", -80, "wheel first", false],
     ["cancel", "back", -130, "wheel first", false],
   ] as const)(
@@ -101,7 +103,11 @@ describe("HistorySwipeNavigation", () => {
         child.style.cssText = "width: 400px; height: 20px";
         content.scrollLeft = order === "next reaches edge" ? 100 : 0;
       }
-      const firstWheel = new WheelEvent("wheel", { deltaX: deltaX * 0.2, bubbles: true });
+      const firstWheel = new WheelEvent("wheel", {
+        deltaX: deltaX * 0.2,
+        bubbles: true,
+        shiftKey: order === "shift held",
+      });
       const at = 1_000_000;
       using _now = vi.spyOn(Date, "now").mockReturnValue(at);
       using _performance = vi.spyOn(performance, "now").mockReturnValue(firstWheel.timeStamp);
@@ -114,8 +120,14 @@ describe("HistorySwipeNavigation", () => {
       if (order !== "release first") content.dispatchEvent(firstWheel);
       if (nextFromScroller) content.scrollLeft = 0;
       sendPhase({ kind: "begin", at });
-      if (order === "wheel first") {
-        content.dispatchEvent(new WheelEvent("wheel", { deltaX: deltaX * 0.2, bubbles: true }));
+      if (order === "wheel first" || order === "shift pressed during swipe") {
+        content.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: deltaX * 0.2,
+            bubbles: true,
+            shiftKey: order === "shift pressed during swipe",
+          }),
+        );
       }
       scrollEnds.forEach((listener) => listener());
       expect(navigateHistory).not.toHaveBeenCalled();
