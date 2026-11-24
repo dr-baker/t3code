@@ -217,7 +217,7 @@ export function HistorySwipeNavigation() {
       const at = event.timeStamp;
       if (contact === "idle") {
         // IPC can arrive after the first wheel event of the next gesture.
-        if (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        if (event.shiftKey || (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
           const path = event.composedPath();
           unclaimedWheel = {
             event,
@@ -226,7 +226,9 @@ export function HistorySwipeNavigation() {
               ? Math.sign(event.deltaX)
               : 0,
           };
-          unclaimedFrame ??= requestAnimationFrame(clearUnclaimedWheel);
+          if (unclaimedFrame === undefined) {
+            unclaimedFrame = requestAnimationFrame(clearUnclaimedWheel);
+          }
         }
         return;
       }
@@ -237,6 +239,11 @@ export function HistorySwipeNavigation() {
       )
         return;
 
+      if (event.shiftKey) {
+        if (gesture === null) gestureStartedAt = at;
+        release(false);
+        return;
+      }
       if (gesture === null) {
         gestureStartedAt = at;
         gesture =

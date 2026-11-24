@@ -7,7 +7,7 @@ void *t3_monitor_trackpad_scroll(uintptr_t viewHandle, T3ScrollPhaseHandler onPh
   const NSInteger windowNumber = view.window.windowNumber;
   if (windowNumber <= 0) return NULL;
 
-  __block BOOL tracking = NO;
+  __block BOOL tracking = NO, shifted = NO;
   __block double deltaX = 0, travelX = 0, travelY = 0;
   id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel
       handler:^NSEvent *(NSEvent *event) {
@@ -15,9 +15,11 @@ void *t3_monitor_trackpad_scroll(uintptr_t viewHandle, T3ScrollPhaseHandler onPh
         if (phase == NSEventPhaseNone || event.windowNumber != windowNumber) return event;
         if (phase == NSEventPhaseBegan) {
           tracking = YES;
+          shifted = NO;
           deltaX = travelX = travelY = 0;
         }
         if (!tracking) return event;
+        shifted |= (event.modifierFlags & NSEventModifierFlagShift) != 0;
 
         if (phase != NSEventPhaseCancelled) {
           const CGEventRef wheel = event.CGEvent;
@@ -32,7 +34,8 @@ void *t3_monitor_trackpad_scroll(uintptr_t viewHandle, T3ScrollPhaseHandler onPh
         if (phase == NSEventPhaseBegan || phase == NSEventPhaseEnded || phase == NSEventPhaseCancelled) {
           // Chromium's wheel timestamp is derived from the same NSEvent uptime timestamp.
           double epoch = NSDate.date.timeIntervalSince1970 - NSProcessInfo.processInfo.systemUptime;
-          onPhase((int)phase, (epoch + event.timestamp) * 1000, deltaX, travelX, travelY);
+          const NSEventPhase reportedPhase = shifted && phase == NSEventPhaseEnded ? NSEventPhaseCancelled : phase;
+          onPhase((int)reportedPhase, (epoch + event.timestamp) * 1000, deltaX, travelX, travelY);
           if (phase != NSEventPhaseBegan) tracking = NO;
         }
         return event;
