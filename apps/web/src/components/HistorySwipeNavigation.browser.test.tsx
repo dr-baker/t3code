@@ -1,6 +1,7 @@
+import type { TrackpadScrollPhase } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../test/render";
+import { render, stubGlobal } from "../../test/render";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
@@ -26,6 +27,7 @@ describe("HistorySwipeNavigation", () => {
     ["scrolling left inside a scroller keeps the thread", "light", 100, -130, false],
     ["swiping back at a shadow-root scroller's left edge navigates", "shadow", 0, -130, true],
     ["swiping back over a panel without overflow navigates", "none", 0, -130, true],
+    ["swiping over a confirmation keeps the thread", "alert-dialog", 0, -130, false],
     ["a swipe that started in a closed dialog keeps the thread", "closed-dialog", 0, -130, false],
   ] as const)("%s", async (_name, scroller, scrollLeft, deltaX, navigates) => {
     navigateHistory.mockReset();
@@ -39,6 +41,8 @@ describe("HistorySwipeNavigation", () => {
     const content = viewport.appendChild(document.createElement("div"));
     content.style.cssText = `height: 20px; width: ${noOverflow ? 100 : 1000}px`;
     viewport.scrollLeft = scrollLeft;
+
+    if (scroller === "alert-dialog") panel.setAttribute("role", "alertdialog");
 
     if (scroller === "closed-dialog") {
       panel.setAttribute("role", "dialog");
@@ -59,6 +63,84 @@ describe("HistorySwipeNavigation", () => {
 
     expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);
   });
+
+  it.each([
+    ["end", "back", -130, "wheel first", true],
+    ["end", "forward", 130, "wheel first", true],
+    ["end", "forward", 130, "release first", true],
+    ["end", "back", -130, "next from edge", true],
+    ["end", "back", -130, "next reaches edge", false],
+    ["end", "back", -80, "wheel first", false],
+    ["cancel", "back", -130, "wheel first", false],
+  ] as const)(
+    "uses native %s for a %s swipe of %s px with %s",
+    async (phase, direction, deltaX, order, commit) => {
+      navigateHistory.mockReset();
+      const listeners = new Set<(phase: TrackpadScrollPhase) => void>();
+      const scrollEnds = new Set<() => void>();
+      using _bridge = stubGlobal("desktopBridge", {
+        onTrackpadScrollBegin: () => () => {},
+        onTrackpadScrollEnd: (listener: () => void) => {
+          scrollEnds.add(listener);
+          return () => scrollEnds.delete(listener);
+        },
+        onTrackpadScrollPhase: (listener: (phase: TrackpadScrollPhase) => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      });
+      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+      await using screen = await render(<HistorySwipeNavigation />);
+      const content = screen.container.appendChild(document.createElement("div"));
+      const sendPhase = (phase: TrackpadScrollPhase) =>
+        listeners.forEach((listener) => listener(phase));
+      const nextFromScroller = order === "next from edge" || order === "next reaches edge";
+      if (nextFromScroller) {
+        content.style.cssText = "width: 100px; overflow-x: auto";
+        const child = content.appendChild(document.createElement("div"));
+        child.style.cssText = "width: 400px; height: 20px";
+        content.scrollLeft = order === "next reaches edge" ? 100 : 0;
+      }
+      const firstWheel = new WheelEvent("wheel", { deltaX: deltaX * 0.2, bubbles: true });
+      const at = 1_000_000;
+      using _now = vi.spyOn(Date, "now").mockReturnValue(at);
+      using _performance = vi.spyOn(performance, "now").mockReturnValue(firstWheel.timeStamp);
+
+      // Chromium's first wheel can arrive before IPC, and the last wheel can arrive after it.
+      if (nextFromScroller) {
+        sendPhase({ kind: "begin", at: at - 100 });
+        sendPhase({ kind: "cancel", at: at - 10 });
+      }
+      if (order !== "release first") content.dispatchEvent(firstWheel);
+      if (nextFromScroller) content.scrollLeft = 0;
+      sendPhase({ kind: "begin", at });
+      if (order === "wheel first") {
+        content.dispatchEvent(new WheelEvent("wheel", { deltaX: deltaX * 0.2, bubbles: true }));
+      }
+      scrollEnds.forEach((listener) => listener());
+      expect(navigateHistory).not.toHaveBeenCalled();
+      sendPhase(
+        phase === "end"
+          ? {
+              kind: phase,
+              at: at + 1,
+              deltaX,
+              travelX: Math.abs(deltaX),
+              travelY: 0,
+            }
+          : { kind: phase, at: at + 1 },
+      );
+      if (order === "release first") {
+        expect(navigateHistory).not.toHaveBeenCalled();
+        content.dispatchEvent(firstWheel);
+      }
+      expect(navigateHistory.mock.calls).toEqual(commit ? [[direction]] : []);
+
+      swipe(content, deltaX * 2);
+      scrollEnds.forEach((listener) => listener());
+      expect(navigateHistory).toHaveBeenCalledTimes(commit ? 1 : 0);
+    },
+  );
 
   it("a horizontal mouse wheel tick off macOS keeps the thread", async () => {
     navigateHistory.mockReset();
