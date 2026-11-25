@@ -1,4 +1,8 @@
 {
+  "457336b1f54b1a84": "Griser les icônes épinglées après",
+  "bc89236cbab6c9c8": "Nombre de jours d’inactivité avant que les icônes épinglées de la section réduite deviennent grises. Saisissez 0 pour garder les couleurs.",
+  "144538c3ad778564": "Rétablir le délai de grisage par défaut des icônes épinglées",
+  "091fd8c390b42e18": "barre latérale épingles niveaux de gris inactivité jours estomper couleur",
   "4bcfa3b976a421cf": "Discussion annexe",
   "23be753133ae6950": "Fil",
   "0001ae5846061bb6": "Fil sur {machine}",

@@ -21,6 +21,7 @@ export type PinnedDrawerThread = {
   environmentId: EnvironmentId;
   title: string;
   active: boolean;
+  inactive: boolean;
   ghost: boolean;
   draggable: boolean;
   icon: ReactNode;
@@ -160,10 +161,11 @@ function SortablePinnedThreadIcon(props: PinnedThreadIconProps) {
 function PinnedThreadIconButton({
   thread,
   dragging,
+  animationDuration,
   buttonProps,
   onClick,
   onContextMenu,
-}: Omit<PinnedThreadIconProps, "animationDuration"> & {
+}: PinnedThreadIconProps & {
   buttonProps?: ComponentProps<"button">;
 }) {
   return (
@@ -190,6 +192,8 @@ function PinnedThreadIconButton({
           className={cn(
             "inline-flex size-6 shrink-0 items-center justify-center",
             thread.ghost && "opacity-30",
+            thread.inactive && "grayscale",
+            animationDuration > 0 && "motion-safe:transition-[filter] motion-safe:duration-150",
           )}
         >
           {thread.icon}

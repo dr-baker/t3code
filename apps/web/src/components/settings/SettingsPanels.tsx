@@ -25,6 +25,7 @@ import {
   type ResponseStreamingMode,
   type QuitConfirmationMode,
   SidebarProjectSortOrder,
+  SidebarPinnedIconFadeAfterDays,
   ScreenReaderAnnouncements,
   ToolCallVisibility,
 } from "@t3tools/contracts/settings";
@@ -150,6 +151,7 @@ const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string>
   manual: msg("Manual"),
 };
 const isSidebarProjectSortOrder = Schema.is(SidebarProjectSortOrder);
+const isSidebarPinnedIconFadeAfterDays = Schema.is(SidebarPinnedIconFadeAfterDays);
 
 const TIMESTAMP_FORMAT_LABELS = {
   locale: msg("System default"),
@@ -543,6 +545,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarPinnedMaxRows !== DEFAULT_UNIFIED_SETTINGS.sidebarPinnedMaxRows
       ? [gt("Pinned icon rows")]
       : []),
+    ...(settings.sidebarPinnedIconFadeAfterDays !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarPinnedIconFadeAfterDays
+      ? [gt("Fade pinned icons after")]
+      : []),
     ...(settings.sidebarPinnedPlacement !== DEFAULT_UNIFIED_SETTINGS.sidebarPinnedPlacement
       ? [gt("Pinned threads position")]
       : []),
@@ -748,6 +754,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarSingleLineThreads: DEFAULT_UNIFIED_SETTINGS.sidebarSingleLineThreads,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarPinnedMaxRows: DEFAULT_UNIFIED_SETTINGS.sidebarPinnedMaxRows,
+      sidebarPinnedIconFadeAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarPinnedIconFadeAfterDays,
       sidebarPinnedPlacement: DEFAULT_UNIFIED_SETTINGS.sidebarPinnedPlacement,
       sidebarPinnedPopOutWhenReady: DEFAULT_UNIFIED_SETTINGS.sidebarPinnedPopOutWhenReady,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
@@ -1121,6 +1128,48 @@ export function GeneralSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
+          }
+        />
+
+        <SettingsRow
+          {...setting("pinned-icon-fade-after-days")}
+          description={gt(
+            "Days of inactivity before collapsed pins turn gray. Set to 0 to keep them in color.",
+          )}
+          resetAction={
+            settings.sidebarPinnedIconFadeAfterDays !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarPinnedIconFadeAfterDays ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset pinned icon fade to default")}
+                onClick={() =>
+                  updateSettings({
+                    sidebarPinnedIconFadeAfterDays:
+                      DEFAULT_UNIFIED_SETTINGS.sidebarPinnedIconFadeAfterDays,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <DraftInput
+              value={String(settings.sidebarPinnedIconFadeAfterDays)}
+              type="number"
+              min={0}
+              step={1}
+              size="sm"
+              className="w-full sm:w-24"
+              aria-label={gt("Days of inactivity")}
+              onCommit={(value) => {
+                if (value.trim() === "") return;
+                const days = Number(value);
+                if (
+                  isSidebarPinnedIconFadeAfterDays(days) &&
+                  days !== settings.sidebarPinnedIconFadeAfterDays
+                ) {
+                  updateSettings({ sidebarPinnedIconFadeAfterDays: days });
+                }
+              }}
+            />
           }
         />
 

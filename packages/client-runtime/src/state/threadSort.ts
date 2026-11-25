@@ -36,6 +36,7 @@ export function resolveSettledThreadTimestamp(thread: SettledThreadTimestampInpu
 
 export function resolveThreadActivityTimestamp(
   thread: Pick<EnvironmentThreadShell, "latestUserMessageAt" | "latestRun" | "updatedAt">,
+  fallbackAt = thread.updatedAt,
 ): string | null {
   let latest: string | null = null;
   let latestMs = Number.NEGATIVE_INFINITY;
@@ -52,7 +53,7 @@ export function resolveThreadActivityTimestamp(
     }
   }
   if (latest !== null) return latest;
-  return toSortableTimestamp(thread.updatedAt) === null ? null : thread.updatedAt;
+  return toSortableTimestamp(fallbackAt) === null ? null : fallbackAt;
 }
 
 export function sortSettledThreads<T extends SettledThreadTimestampInput & { readonly id: string }>(

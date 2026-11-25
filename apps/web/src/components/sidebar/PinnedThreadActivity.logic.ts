@@ -1,5 +1,7 @@
 import type { SidebarThreadSummary } from "../../types";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
   hasUnseenCompletion,
   resolveSidebarThreadStatus,
@@ -60,6 +62,12 @@ export function pinnedThreadNeedsAttention(
     (status !== null && status !== "working" && status !== "waiting") ||
     (thread.hasActionableProposedPlan && !isThreadWorking(thread))
   );
+}
+
+export function isPinnedThreadInactive(thread: SidebarThreadSummary, cutoffMs: number): boolean {
+  if (threadRuntimeIsActive(thread.runtime)) return false;
+  const lastActivityAt = resolveThreadActivityTimestamp(thread, thread.createdAt);
+  return lastActivityAt !== null && Date.parse(lastActivityAt) <= cutoffMs;
 }
 
 const PRIORITY = [

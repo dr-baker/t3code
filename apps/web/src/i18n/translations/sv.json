@@ -1,4 +1,8 @@
 {
+  "457336b1f54b1a84": "Tona ned fästa ikoner efter",
+  "bc89236cbab6c9c8": "Antal dagar utan aktivitet innan fästa ikoner i den hopfällda sektionen blir grå. Ange 0 för att behålla färgerna.",
+  "144538c3ad778564": "Återställ standardtiden för nedtoning av fästa ikoner",
+  "091fd8c390b42e18": "sidofält fästa gråskala inaktivitet dagar tona ned färg",
   "4bcfa3b976a421cf": "Sidochatt",
   "23be753133ae6950": "Tråd",
   "0001ae5846061bb6": "Tråd på {machine}",
