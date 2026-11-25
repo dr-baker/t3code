@@ -5229,7 +5229,13 @@ describe("subagent continued by a later turn", () => {
     const foldRow = collapsed[0];
     expect(foldRow?.kind).toBe("turn-fold");
     if (foldRow?.kind === "turn-fold") {
-      expect(foldRow.label).toBe("Checked in · Exploring auth middleware, looks solid.");
+      expect(foldRow.label).toBe("Watch: On track · Exploring auth middleware, looks solid.");
+      expect(foldRow.watchCheckIn).toEqual({
+        watchedThreadId: watchStamp.threadId,
+        watchedThreadTitle: "Astra Worker",
+        note: "Exploring auth middleware, looks solid.",
+        summary: "Astra Worker (20 new steps)",
+      });
     }
 
     const expanded = deriveMessagesTimelineRows({
@@ -5247,6 +5253,10 @@ describe("subagent continued by a later turn", () => {
     });
     expect(expanded.map((row) => row.id)).toContain("notif-quiet");
     expect(expanded.map((row) => row.id)).toContain("reply-quiet");
+    const expandedReply = expanded.find((row) => row.id === "reply-quiet");
+    expect(expandedReply?.kind === "message" ? expandedReply.message.text : null).toBe(
+      "Exploring auth middleware, looks solid.",
+    );
   });
 });
 

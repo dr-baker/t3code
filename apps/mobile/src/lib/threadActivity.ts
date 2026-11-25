@@ -47,6 +47,14 @@ import {
   type T3McpToolPresentation,
 } from "@t3tools/shared/t3McpToolPresentation";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
+import {
+  cleanWatchCheckInNote,
+  extractWatchedThreadTitleFromSummary,
+  formatQuietWatchCheckInLabel,
+  parseQuietWatchCheckIn,
+  stripQuietWatchCheckInPrefix,
+  type WatchCheckInPresentation,
+} from "@t3tools/shared/threadWatchOversight";
 import type {
   ChatAttachment,
   MessageId,
@@ -308,6 +316,7 @@ type ThreadFeedEntryContent =
       readonly runId: RunId;
       readonly label: string;
       readonly expanded: boolean;
+      readonly watchCheckIn?: WatchCheckInPresentation;
     }
   | {
       readonly type: "thinking";
@@ -1160,6 +1169,7 @@ interface ThreadFeedRunFold {
   readonly createdAt: string;
   readonly hiddenEntryIds: ReadonlySet<string>;
   readonly label: string;
+  readonly watchCheckIn?: WatchCheckInPresentation;
 }
 
 export function failedFeedRunIds(
@@ -1250,12 +1260,50 @@ function finalAnswerIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<Messa
   return ids;
 }
 
+function feedEntryOversightNotification(entry: ThreadFeedEntry): {
+  readonly entry: ThreadFeedEntry;
+  readonly watchedThreadId: ThreadId;
+  readonly summary: string;
+} | null {
+  if (entry.type !== "activity-group") return null;
+  for (const activity of entry.activities) {
+    const item = activity.projectedItem.item;
+    if (
+      item.type === "notification" &&
+      item.source.kind === "monitor" &&
+      item.source.threadWatch?.oversightCheckIn === true
+    ) {
+      return { entry, watchedThreadId: item.source.threadWatch.threadId, summary: item.summary };
+    }
+  }
+  return null;
+}
+
+function feedEntryBlocksQuietWatchFold(entry: ThreadFeedEntry): boolean {
+  if (entry.type === "html-render" || entry.type === "sent-message" || entry.type === "mcp-app") {
+    return true;
+  }
+  if (entry.type !== "activity-group") return false;
+  return entry.activities.some((activity) => {
+    const item = activity.projectedItem.item;
+    if (item.type === "notification") return false;
+    return (
+      activity.prominent ||
+      activity.workEntry.questionAnswer !== undefined ||
+      item.type === "handoff" ||
+      isLiveSubagentTurnItem(item) ||
+      workEntryDisplayIndicatesToolFailure(activity.workEntry)
+    );
+  });
+}
+
 function deriveThreadFeedRunFolds(
   feed: ReadonlyArray<ThreadFeedEntry>,
   latestRun: ThreadFeedLatestRun | null,
   runlessWorkActive: boolean,
   feedFailedRunIds: ReadonlySet<RunId>,
   resolve: MessageResolver,
+  quietOversightOnly = false,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
   const retainedAnswerIds = finalAnswerIds(feed);
@@ -1279,6 +1327,11 @@ function deriveThreadFeedRunFolds(
     {
       entries: ThreadFeedEntry[];
       startBoundary: string | null;
+      oversightNotification: {
+        readonly entry: ThreadFeedEntry;
+        readonly watchedThreadId: ThreadId;
+        readonly summary: string;
+      } | null;
       /** Each steer after the run has output starts a segment at this index into `entries`. */
       steerSegments: Array<{ startIndex: number; steer: ThreadFeedEntry }>;
     }
@@ -1313,9 +1366,17 @@ function deriveThreadFeedRunFolds(
         : ownRunId;
     let group = groupsByRunId.get(runId);
     if (!group) {
-      group = { entries: [], startBoundary: pendingUserBoundary, steerSegments: [] };
+      group = {
+        entries: [],
+        startBoundary: pendingUserBoundary,
+        oversightNotification: null,
+        steerSegments: [],
+      };
       pendingUserBoundary = null;
       groupsByRunId.set(runId, group);
+    }
+    if (group.oversightNotification === null) {
+      group.oversightNotification = feedEntryOversightNotification(entry);
     }
     group.entries.push(entry);
     if (entry.type === "message") {
@@ -1349,6 +1410,49 @@ function deriveThreadFeedRunFolds(
       continue;
     }
     const terminalAssistantId = terminalAssistantMessageIdByRun.get(runId);
+    const terminalEntry = terminalAssistantId
+      ? group.entries.find((entry) => entry.id === terminalAssistantId)
+      : null;
+    if (
+      group.oversightNotification !== null &&
+      group.steerSegments.length === 0 &&
+      terminalEntry?.type === "message" &&
+      !group.entries.some(feedEntryBlocksQuietWatchFold)
+    ) {
+      const quietCheckIn = parseQuietWatchCheckIn(terminalEntry.message.text);
+      if (quietCheckIn !== null) {
+        const deferredWorkItemIds = group.entries.flatMap((entry) =>
+          entry.type === "activity-group"
+            ? entry.activities.flatMap((activity) =>
+                activity.projectedItem.item.deferredWork
+                  ? [String(activity.projectedItem.sourceItemId)]
+                  : [],
+              )
+            : [],
+        );
+        const cleanedNote = quietCheckIn.note ? cleanWatchCheckInNote(quietCheckIn.note) : null;
+        foldsByAnchorId.set(group.oversightNotification.entry.id, {
+          ...(deferredWorkItemIds.length > 0 ? { deferredWorkItemIds } : {}),
+          runId,
+          createdAt: group.oversightNotification.entry.createdAt,
+          hiddenEntryIds: new Set(group.entries.map((entry) => entry.id)),
+          label: formatQuietWatchCheckInLabel({
+            note: cleanedNote,
+            summary: group.oversightNotification.summary,
+          }),
+          watchCheckIn: {
+            watchedThreadId: group.oversightNotification.watchedThreadId,
+            watchedThreadTitle: extractWatchedThreadTitleFromSummary(
+              group.oversightNotification.summary,
+            ),
+            note: cleanedNote && cleanedNote.length > 0 ? cleanedNote : null,
+            summary: group.oversightNotification.summary,
+          },
+        });
+        continue;
+      }
+    }
+    if (quietOversightOnly) continue;
     // Folded dividers lose their place in the turn, so only the latest stays visible.
     const visibleCompactionId = group.entries.findLast(
       (entry) => entry.type === "activity-group" && isContextCompactionActivityGroup(entry),
@@ -1374,9 +1478,6 @@ function deriveThreadFeedRunFolds(
           !(entry.type === "activity-group" && isContextCompactionActivityGroup(entry)),
       );
     if (!hidesNonCompactionWork(group.entries)) continue;
-    const terminalEntry = terminalAssistantId
-      ? group.entries.find((entry) => entry.id === terminalAssistantId)
-      : null;
     const latestRunMatches = latestRun?.runId === runId;
     const lastEntryEnd =
       lastEntry.type === "message" ? lastEntry.message.updatedAt : lastEntry.createdAt;
@@ -1854,17 +1955,18 @@ export function deriveThreadFeedPresentation(
       compactionItemRunIds.add(entry.runId);
     }
   }
-  const foldsByAnchorId = zen
-    ? new Map<string, ThreadFeedRunFold>()
-    : deriveThreadFeedRunFolds(
-        sourceFeed,
-        latestRun,
-        isWorking && runlessWorkActive,
-        failedRunIds,
-        resolve,
-      );
+  const foldsByAnchorId = deriveThreadFeedRunFolds(
+    sourceFeed,
+    latestRun,
+    isWorking && runlessWorkActive,
+    failedRunIds,
+    resolve,
+    zen,
+  );
   const collapsedEntryIds = new Set<string>();
+  const quietWatchCheckInRunIds = new Set<RunId>();
   for (const fold of foldsByAnchorId.values()) {
+    if (fold.watchCheckIn !== undefined) quietWatchCheckInRunIds.add(fold.runId);
     if (!expandedRunIds.has(fold.runId)) {
       for (const entryId of fold.hiddenEntryIds) collapsedEntryIds.add(entryId);
     }
@@ -1927,12 +2029,15 @@ export function deriveThreadFeedPresentation(
         row.createdAt !== fold.createdAt ||
         row.label !== fold.label ||
         row.expanded !== expanded ||
+        row.watchCheckIn?.watchedThreadId !== fold.watchCheckIn?.watchedThreadId ||
+        row.watchCheckIn?.note !== fold.watchCheckIn?.note ||
         row.deferredWorkItemIds?.join("|") !== fold.deferredWorkItemIds?.join("|")
       ) {
         row = {
           type: "run-fold",
           id: `run-fold:${fold.runId}`,
           ...(fold.deferredWorkItemIds ? { deferredWorkItemIds: fold.deferredWorkItemIds } : {}),
+          ...(fold.watchCheckIn ? { watchCheckIn: fold.watchCheckIn } : {}),
           createdAt: fold.createdAt,
           runId: fold.runId,
           label: fold.label,
@@ -1977,9 +2082,22 @@ export function deriveThreadFeedPresentation(
         result.push(...rows);
         continue;
       }
+      const presentedEntry =
+        entry.type === "message" &&
+        entry.message.role === "assistant" &&
+        entry.message.runId !== null &&
+        quietWatchCheckInRunIds.has(entry.message.runId)
+          ? {
+              ...entry,
+              message: {
+                ...entry.message,
+                text: stripQuietWatchCheckInPrefix(entry.message.text),
+              },
+            }
+          : entry;
       appendPresentedFeedEntry(
         result,
-        entry,
+        presentedEntry,
         expandedWorkGroupIds,
         activeRunId,
         isWorking,

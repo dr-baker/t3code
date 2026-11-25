@@ -520,6 +520,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             ? "text-icon-muted"
             : iconConfig.className,
   );
+  const notifiedWatchedThreadId =
+    workEntry.projectedItem?.item.type === "notification" &&
+    workEntry.projectedItem.item.source.kind === "monitor"
+      ? workEntry.projectedItem.item.source.threadWatch?.threadId
+      : undefined;
   const headingClass = showWarningIndicator
     ? "font-medium text-warning"
     : showDestructiveRowStyle
@@ -662,6 +667,18 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               onKeyDown={stopRowToggle}
             >
               <T>Open subagent</T>
+            </InlineButton>
+          ) : null}
+          {notifiedWatchedThreadId ? (
+            <InlineButton
+              aria-label={gt("Open watched thread")}
+              onClick={(event) => {
+                event.stopPropagation();
+                ctx.onOpenThread(notifiedWatchedThreadId);
+              }}
+              onKeyDown={stopRowToggle}
+            >
+              <T>Open thread</T>
             </InlineButton>
           ) : null}
           {showFailedIndicator &&

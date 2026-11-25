@@ -12,7 +12,9 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { useChatCanvas } from "./ChatCanvasContext";
-import { WorkLogBlock } from "./WorkLog";
+import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+import { useQuietThreadShell } from "../../state/entities";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
@@ -67,6 +69,7 @@ import {
   ArrowRightIcon,
   BotIcon,
   CircleAlertIcon,
+  EyeIcon,
   MessagesSquareIcon,
   Minimize2Icon,
   ChevronDownIcon,
@@ -102,7 +105,7 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
-import { TooltipScrollDismissArea } from "../ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -787,7 +790,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const quietWatchCheckInRunIds = new Set<RunId>();
   for (const row of stableRows) {
-    if (
+    if (row.kind === "turn-fold" && row.watchCheckIn !== undefined) {
+      quietWatchCheckInRunIds.add(row.runId);
+    } else if (
       row.kind === "message" &&
       row.message.role === "assistant" &&
       row.message.runId &&
@@ -1980,34 +1985,133 @@ function WorkHistorySkeleton() {
 
 function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const watchCheckIn = row.watchCheckIn;
+  const watchedShell = useQuietThreadShell(
+    watchCheckIn
+      ? scopeThreadRef(ctx.activeThreadEnvironmentId, watchCheckIn.watchedThreadId)
+      : null,
+  );
   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
     ctx.onToggleTurnFold(row.runId),
   );
 
+  if (watchCheckIn) {
+    const watchedTitle = watchedShell?.title.trim() || watchCheckIn.watchedThreadTitle;
+    const detail = watchCheckIn.note ?? watchedTitle;
+    return (
+      <div className="pb-1">
+        <WorkLogRow
+          data-scroll-anchor-ignore
+          onClick={toggle}
+          toggle={{
+            role: "button",
+            tabIndex: 0,
+            "aria-expanded": row.expanded,
+            "aria-busy": loading,
+            "aria-label": row.label,
+            onKeyDown: (event) => {
+              if (
+                event.target === event.currentTarget &&
+                (event.key === "Enter" || event.key === " ")
+              ) {
+                event.preventDefault();
+                toggle();
+              }
+            },
+          }}
+          icon={<EyeIcon className="block size-4 shrink-0 stroke-2 text-icon-muted" aria-hidden />}
+          label={
+            <p className="flex min-w-0 w-full items-baseline gap-1 text-sm leading-relaxed">
+              <span className="shrink-0 text-muted-foreground">
+                <T>Watch:</T>
+              </span>
+              <span className="shrink-0 font-medium text-foreground">
+                <T>On track</T>
+              </span>
+              {detail ? (
+                <span className="min-w-0 truncate text-muted-foreground">
+                  {" · "}
+                  {detail}
+                  {error ? ` · ${error}` : ""}
+                </span>
+              ) : error ? (
+                <span className="min-w-0 truncate text-muted-foreground">
+                  {" · "}
+                  {error}
+                </span>
+              ) : null}
+            </p>
+          }
+          trailing={
+            <span className="flex shrink-0 items-center gap-1.5">
+              {watchedTitle && watchCheckIn.note ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={gt("Open watched thread {title}", { title: watchedTitle })}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          ctx.onOpenThread(watchCheckIn.watchedThreadId);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+                        }}
+                        className="max-w-44 shrink-0 cursor-pointer truncate rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                      />
+                    }
+                  >
+                    {watchedTitle}
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">{watchedTitle}</TooltipPopup>
+                </Tooltip>
+              ) : null}
+              {row.expanded ? (
+                <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+              ) : (
+                <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <TimelineRowTimestamp
+                createdAt={row.createdAt}
+                timestampFormat={ctx.timestampFormat}
+                reserveSpace
+              />
+            </span>
+          }
+        >
+          {loading ? <WorkHistorySkeleton /> : null}
+        </WorkLogRow>
+      </div>
+    );
+  }
+
   return (
     <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
-      <div className="relative flex items-center gap-1">
+      <div className="relative flex min-w-0 items-center gap-1">
         <button
           type="button"
           aria-expanded={row.expanded}
           data-scroll-anchor-ignore
           onClick={toggle}
           aria-busy={loading}
-          className="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          className="flex min-w-0 max-w-full cursor-pointer select-none items-center gap-1 rounded-md px-1 text-left text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
-          <span>
+          <span className="min-w-0 truncate">
             {row.label}
             {error ? ` · ${error}` : ""}
           </span>
           {row.expanded ? (
-            <ChevronDownIcon className="size-3.5" />
+            <ChevronDownIcon className="size-3.5 shrink-0" />
           ) : (
-            <ChevronRightIcon className="size-3.5" />
+            <ChevronRightIcon className="size-3.5 shrink-0" />
           )}
         </button>
         <TimelineRowTimestamp
           createdAt={row.createdAt}
           timestampFormat={ctx.timestampFormat}
+          reserveSpace
           className="ms-auto"
         />
       </div>

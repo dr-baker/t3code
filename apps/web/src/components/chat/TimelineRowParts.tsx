@@ -16,11 +16,13 @@ export function TimelineRowTimestamp({
   timestampFormat,
   className,
   alwaysVisible = false,
+  reserveSpace = false,
 }: {
   createdAt: string;
   timestampFormat: TimestampFormat;
   className?: string;
   alwaysVisible?: boolean;
+  reserveSpace?: boolean;
 }) {
   const m = useMessages();
   return (
@@ -29,7 +31,10 @@ export function TimelineRowTimestamp({
         render={
           <span
             className={cn(
-              "pointer-events-none absolute me-1 shrink-0 whitespace-nowrap rounded-md text-muted-foreground text-xs tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:static group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:static group-focus-within/timeline-row:opacity-100",
+              "pointer-events-none me-1 shrink-0 whitespace-nowrap rounded-md text-muted-foreground text-xs tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:opacity-100",
+              reserveSpace
+                ? "static"
+                : "absolute group-hover/timeline-row:static group-focus-within/timeline-row:static",
               alwaysVisible && "pointer-events-auto static opacity-100",
               className,
             )}

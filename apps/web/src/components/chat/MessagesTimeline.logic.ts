@@ -11,8 +11,12 @@ import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
 import { claudeResumeCompactionAge } from "@t3tools/shared/claudeCompaction";
 import {
+  cleanWatchCheckInNote,
+  extractWatchedThreadTitleFromSummary,
   formatQuietWatchCheckInLabel,
   parseQuietWatchCheckIn,
+  stripQuietWatchCheckInPrefix,
+  type WatchCheckInPresentation,
 } from "@t3tools/shared/threadWatchOversight";
 import {
   IDLE_COMPACTING_LABELS,
@@ -616,6 +620,7 @@ type MessagesTimelineRowContent =
       runId: RunId;
       label: string;
       expanded: boolean;
+      watchCheckIn?: WatchCheckInPresentation;
     }
   | {
       kind: "attempt-fold";
@@ -791,6 +796,7 @@ interface TurnFold {
   /** Every entry in the segment, including the cards a fold never hides. */
   entryIds: ReadonlySet<string>;
   label: string;
+  watchCheckIn?: WatchCheckInPresentation;
 }
 
 interface SupersededAttemptFold {
@@ -1244,17 +1250,33 @@ function deriveTurnFolds(input: {
           group.oversightNotification.id,
           ...group.entries.map((entry) => entry.id),
         ]);
-        const summary =
+        const notificationItem =
           group.oversightNotification.entry.projectedItem?.item.type === "notification"
-            ? group.oversightNotification.entry.projectedItem.item.summary
+            ? group.oversightNotification.entry.projectedItem.item
             : null;
+        const summary = notificationItem?.summary ?? null;
+        const watchedThreadId =
+          notificationItem?.source.kind === "monitor"
+            ? notificationItem.source.threadWatch?.threadId
+            : undefined;
+        const cleanedNote = quietCheckIn.note ? cleanWatchCheckInNote(quietCheckIn.note) : null;
         foldsByAnchorEntryId.set(group.oversightNotification.id, {
           runId,
           anchorEntryId: group.oversightNotification.id,
           createdAt: group.oversightNotification.createdAt,
           hiddenEntryIds: foldedIds,
           entryIds: foldedIds,
-          label: formatQuietWatchCheckInLabel({ note: quietCheckIn.note, summary }),
+          label: formatQuietWatchCheckInLabel({ note: cleanedNote, summary }),
+          ...(watchedThreadId !== undefined
+            ? {
+                watchCheckIn: {
+                  watchedThreadId,
+                  watchedThreadTitle: extractWatchedThreadTitleFromSummary(summary),
+                  note: cleanedNote && cleanedNote.length > 0 ? cleanedNote : null,
+                  summary,
+                },
+              }
+            : {}),
         });
         continue;
       }
@@ -1768,7 +1790,11 @@ export function deriveMessagesTimelineRows(
   const timelineEntryById = new Map(timelineEntries.map((entry) => [entry.id, entry]));
   const collapsedEntryIds = new Set<string>();
   const collapsedFoldMemberIds = new Set<string>();
+  const quietWatchCheckInRunIds = new Set<RunId>();
   for (const fold of foldsByAnchorEntryId.values()) {
+    if (fold.watchCheckIn !== undefined) {
+      quietWatchCheckInRunIds.add(fold.runId);
+    }
     if (!input.expandedRunIds?.has(fold.runId)) {
       for (const entryId of fold.hiddenEntryIds) {
         collapsedEntryIds.add(entryId);
@@ -2038,6 +2064,7 @@ export function deriveMessagesTimelineRows(
         kind: "turn-fold",
         id: `turn-fold:${turnFold.runId}`,
         ...(deferredWorkItemIds.length > 0 ? { deferredWorkItemIds } : {}),
+        ...(turnFold.watchCheckIn ? { watchCheckIn: turnFold.watchCheckIn } : {}),
         createdAt: turnFold.createdAt,
         runId: turnFold.runId,
         label: turnFold.label,
@@ -2378,11 +2405,21 @@ export function deriveMessagesTimelineRows(
       terminalAssistantMessageIds.has(timelineEntry.message.id) &&
       !assistantResponseStillInProgress;
 
+    const message =
+      timelineEntry.message.role === "assistant" &&
+      timelineEntry.message.runId != null &&
+      quietWatchCheckInRunIds.has(timelineEntry.message.runId)
+        ? {
+            ...timelineEntry.message,
+            text: stripQuietWatchCheckInPrefix(timelineEntry.message.text),
+          }
+        : timelineEntry.message;
+
     nextRows.push({
       kind: "message",
       id: timelineEntry.id,
       createdAt: timelineEntry.createdAt,
-      message: timelineEntry.message,
+      message,
       ...(timelineEntry.projectedItem === undefined
         ? {}
         : { projectedItem: timelineEntry.projectedItem }),
@@ -2879,10 +2916,16 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bf = b as typeof a;
       const anchors = a.deferredWorkItemIds ?? [];
       const nextAnchors = bf.deferredWorkItemIds ?? [];
+      const watchA = a.kind === "turn-fold" ? a.watchCheckIn : undefined;
+      const watchB = bf.kind === "turn-fold" ? bf.watchCheckIn : undefined;
       return (
         a.createdAt === bf.createdAt &&
         a.label === bf.label &&
         a.expanded === bf.expanded &&
+        watchA?.watchedThreadId === watchB?.watchedThreadId &&
+        watchA?.watchedThreadTitle === watchB?.watchedThreadTitle &&
+        watchA?.note === watchB?.note &&
+        watchA?.summary === watchB?.summary &&
         anchors.length === nextAnchors.length &&
         anchors.every((id, index) => id === nextAnchors[index])
       );

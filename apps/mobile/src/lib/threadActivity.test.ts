@@ -1,4 +1,5 @@
 import {
+  CommandId,
   MessageId,
   CheckpointId,
   CheckpointRef,
@@ -2369,4 +2370,98 @@ it("caps live thought previews while preserving reasoning detail", () => {
   expect(activity.detail).toBe(text);
   expect(JSON.parse(activity.getFullDetail()!).item).toMatchObject({ text });
   expect(activity.getCopyText()).toContain(text);
+});
+
+it("folds quiet oversight check-ins on mobile and leaves user-facing replies visible", () => {
+  const quietRun = RunId.make("run:quiet-check-in");
+  const loudRun = RunId.make("run:loud-check-in");
+  const watchStamp = {
+    id: CommandId.make("watch-1"),
+    threadId: ThreadId.make("watched-child"),
+    oversightCheckIn: true as const,
+  };
+  const quietNotification: OrchestrationV2TurnItem = {
+    ...base("notif-quiet", "2026-06-20T00:01:00.000Z", 1),
+    runId: quietRun,
+    type: "notification",
+    source: { kind: "monitor", threadWatch: watchStamp },
+    outcome: "updated",
+    summary: "Astra Worker (5m elapsed)",
+    detail: "Oversight check-in...",
+  };
+  const quietReply: OrchestrationV2TurnItem = {
+    ...assistantMessage(),
+    id: TurnItemId.make("reply-quiet"),
+    messageId: MessageId.make("msg-reply-quiet"),
+    runId: quietRun,
+    ordinal: 2,
+    text: "[watch:ok] Waiting on `check:changed` run to complete.",
+  };
+  const loudNotification: OrchestrationV2TurnItem = {
+    ...base("notif-loud", "2026-06-20T00:02:00.000Z", 3),
+    runId: loudRun,
+    type: "notification",
+    source: { kind: "monitor", threadWatch: watchStamp },
+    outcome: "updated",
+    summary: "Astra Worker (commentary update)",
+    detail: "Oversight check-in...",
+  };
+  const loudReply: OrchestrationV2TurnItem = {
+    ...assistantMessage(),
+    id: TurnItemId.make("reply-loud"),
+    messageId: MessageId.make("msg-reply-loud"),
+    runId: loudRun,
+    ordinal: 4,
+    text: "Astra hit a product tradeoff — how should it proceed?",
+  };
+  const feed = buildThreadFeed([
+    projected(quietNotification, 0),
+    projected(quietReply, 1),
+    projected(loudNotification, 2),
+    projected(loudReply, 3),
+  ]);
+  const latestRun = {
+    runId: loudRun,
+    status: "completed" as const,
+    startedAt: "2026-06-20T00:02:00.000Z",
+    completedAt: "2026-06-20T00:02:05.000Z",
+  };
+  const collapsed = deriveThreadFeedPresentation(feed, latestRun, new Set());
+  expect(collapsed.map((row) => row.type)).toEqual(["run-fold", "activity-group", "message"]);
+  expect(collapsed[0]).toMatchObject({
+    type: "run-fold",
+    runId: quietRun,
+    label: "Watch: On track · Waiting on check:changed run to complete.",
+    expanded: false,
+    watchCheckIn: {
+      watchedThreadId: watchStamp.threadId,
+      watchedThreadTitle: "Astra Worker",
+      note: "Waiting on check:changed run to complete.",
+    },
+  });
+
+  // Also folds in zen mode, matching web.
+  const zenCollapsed = deriveThreadFeedPresentation(
+    feed,
+    latestRun,
+    new Set(),
+    new Set(),
+    null,
+    false,
+    undefined,
+    { toolCallVisibility: "zen", revealedMessageId: null },
+  );
+  expect(zenCollapsed.map((row) => row.type)).toEqual(["run-fold", "activity-group", "message"]);
+
+  const expanded = deriveThreadFeedPresentation(feed, latestRun, new Set([quietRun]));
+  expect(expanded.map((row) => row.type)).toEqual([
+    "run-fold",
+    "activity-group",
+    "message",
+    "activity-group",
+    "message",
+  ]);
+  expect(expanded[2]?.type === "message" ? expanded[2].message.text : null).toBe(
+    "Waiting on `check:changed` run to complete.",
+  );
 });

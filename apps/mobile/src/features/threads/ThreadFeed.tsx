@@ -1908,6 +1908,11 @@ function RunFoldButton({
   iconColor: ColorValue;
 }) {
   const gt = useGT();
+  const openLinkedThread = useOpenLinkedThread();
+  const watchCheckIn = entry.watchCheckIn;
+  const watchedShell = useQuietThreadShell(
+    watchCheckIn ? scopeThreadRef(environmentId, watchCheckIn.watchedThreadId) : null,
+  );
   const loadWork = useAtomCommand(threadEnvironment.loadEarlierHistory, { reportFailure: false });
   const anchorsKey = entry.deferredWorkItemIds?.join("\n") ?? "";
   const [failed, setFailed] = useState(false);
@@ -1935,6 +1940,61 @@ function RunFoldButton({
     if (error && entry.expanded) load();
     else onToggle(entry.runId);
   };
+
+  if (watchCheckIn) {
+    const watchedTitle = watchedShell?.title.trim() || watchCheckIn.watchedThreadTitle;
+    const detail = watchCheckIn.note ?? watchedTitle;
+    return (
+      <View className="min-w-0 flex-1">
+        <View className="min-w-0 flex-row items-center gap-1.5">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={entry.label}
+            accessibilityState={{ expanded: entry.expanded, busy: loading }}
+            onPress={toggle}
+            hitSlop={4}
+            className="min-h-9 min-w-0 flex-1 flex-row items-center gap-1.5"
+          >
+            <SymbolView name="eye" size={14} tintColor={iconColor} />
+            <Text
+              key={rowSizing.textSizeKey}
+              numberOfLines={1}
+              className="min-w-0 flex-1 text-sm text-foreground-muted"
+            >
+              <Text className="text-foreground-muted">{gt("Watch:")} </Text>
+              <Text className="font-t3-medium text-foreground">{gt("On track")}</Text>
+              {detail ? ` · ${detail}` : ""}
+              {error ? ` · ${error}` : ""}
+            </Text>
+            <ThreadDisclosureChevron
+              expanded={entry.expanded}
+              collapsedDirection="right"
+              size={14}
+              tintColor={iconColor}
+            />
+          </Pressable>
+          {entry.expanded && watchedTitle ? (
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={gt("Open watched thread {title}", { title: watchedTitle })}
+              hitSlop={6}
+              onPress={() =>
+                openLinkedThread({
+                  environmentId: String(environmentId),
+                  threadId: String(watchCheckIn.watchedThreadId),
+                })
+              }
+              className="max-w-36 shrink-0 px-1 py-1"
+            >
+              <Text numberOfLines={1} className="text-xs text-primary">
+                {gt("Open thread")}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View className="min-w-0 flex-1">
@@ -2083,7 +2143,12 @@ function renderFeedEntry(
 
   if (entry.type === "run-fold") {
     return (
-      <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
+      <View
+        className={cn(
+          "mb-1 flex-row items-center px-2",
+          !entry.watchCheckIn && "border-b border-border-subtle",
+        )}
+      >
         {entry.workingSince ? (
           <RunFoldWorking
             environmentId={props.environmentId}
@@ -4041,7 +4106,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     const quietWatchCheckInRunIds = new Set<RunId>();
     for (const entry of feed) {
-      if (
+      if (entry.type === "run-fold" && entry.watchCheckIn !== undefined) {
+        quietWatchCheckInRunIds.add(entry.runId);
+      } else if (
         entry.type === "message" &&
         entry.message.role === "assistant" &&
         entry.message.runId &&
