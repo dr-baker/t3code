@@ -181,7 +181,7 @@ function PinnedThreadIconButton({
             onClick={(event) => onClick(event, thread.key)}
             onContextMenu={(event) => onContextMenu(event, thread.key)}
             className={cn(
-              "relative flex size-9 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              "group/pinned-icon relative flex size-9 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               thread.active && !thread.ghost && "bg-sidebar-row-active",
             )}
           />
@@ -193,7 +193,11 @@ function PinnedThreadIconButton({
             "inline-flex size-6 shrink-0 items-center justify-center",
             thread.ghost && "opacity-30",
             thread.inactive && "grayscale",
-            animationDuration > 0 && "motion-safe:transition-[filter] motion-safe:duration-150",
+            thread.inactive &&
+              !thread.ghost &&
+              "opacity-60 group-hover/pinned-icon:opacity-100 group-focus-visible/pinned-icon:opacity-100 contrast-more:opacity-100 forced-colors:opacity-100",
+            animationDuration > 0 &&
+              "motion-safe:transition-[filter,opacity] motion-safe:duration-150",
           )}
         >
           {thread.icon}
