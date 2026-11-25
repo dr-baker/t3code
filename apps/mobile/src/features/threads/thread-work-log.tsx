@@ -1002,11 +1002,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     row.projectedItem.item.type === "notification"
       ? notificationChildThreadId(row.projectedItem.item.source)
       : undefined;
-  const notifiedWatchedThreadId =
-    row.projectedItem.item.type === "notification" &&
-    row.projectedItem.item.source.kind === "monitor"
-      ? row.projectedItem.item.source.threadWatch?.threadId
-      : undefined;
   const notice = row.projectedItem.item;
   const mcpSignInTarget: McpSignInTarget | null =
     canSignInToMcp &&
@@ -1203,23 +1198,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             <Text className="pr-1 font-t3-medium text-3xs text-adaptive-emerald-600-400">
               <T>Copied</T>
             </Text>
-          ) : notifiedWatchedThreadId !== undefined ? (
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel={gt("Open watched thread")}
-              hitSlop={6}
-              onPress={() =>
-                openLinkedThread({
-                  environmentId: String(props.environmentId),
-                  threadId: String(notifiedWatchedThreadId),
-                })
-              }
-              className="px-1.5 py-0.5"
-            >
-              <Text className="font-t3-medium text-xs text-primary">
-                <T>Open thread</T>
-              </Text>
-            </Pressable>
           ) : mcpSignInTarget !== null ? (
             <Text
               className={cn(

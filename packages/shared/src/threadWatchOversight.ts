@@ -62,6 +62,15 @@ export function extractWatchedThreadTitleFromSummary(
   return title.length > 0 ? title : null;
 }
 
+export function extractWatchWakeReasonFromSummary(
+  summary: string | null | undefined,
+): string | null {
+  if (!summary) return null;
+  const match = summary.trim().match(/\(([^()]+)\)$/);
+  const reason = match?.[1]?.trim() ?? "";
+  return reason.length > 0 ? reason : null;
+}
+
 export function formatQuietWatchCheckInLabel(input: {
   readonly note: string | null;
   readonly summary?: string | null;

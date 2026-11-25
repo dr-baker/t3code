@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   extractWatchedThreadTitleFromSummary,
+  extractWatchWakeReasonFromSummary,
   formatQuietWatchCheckInLabel,
   formatWatchOversightCadence,
   parseQuietWatchCheckIn,
@@ -42,6 +43,11 @@ describe("threadWatchOversight", () => {
         "Build Rewrites council and presentation mode (5m elapsed)",
       ),
     ).toBe("Build Rewrites council and presentation mode");
+    expect(
+      extractWatchWakeReasonFromSummary(
+        "Build Rewrites council and presentation mode (5m elapsed)",
+      ),
+    ).toBe("5m elapsed");
     expect(formatWatchOversightCadence({ everyItems: 20, everySeconds: 300 })).toBe(
       "Oversight · 20 items / 5m",
     );

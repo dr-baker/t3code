@@ -1946,24 +1946,43 @@ function RunFoldButton({
     const detail = watchCheckIn.note ?? watchedTitle;
     return (
       <View className="min-w-0 flex-1">
-        <View className="min-w-0 flex-row items-center gap-1.5">
+        <View className="min-h-9 min-w-0 flex-row items-center gap-1.5">
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={
+              watchedTitle
+                ? gt("Open watched thread {title}", { title: watchedTitle })
+                : gt("Open watched thread")
+            }
+            hitSlop={4}
+            onPress={() =>
+              openLinkedThread({
+                environmentId: String(environmentId),
+                threadId: String(watchCheckIn.watchedThreadId),
+              })
+            }
+            className="shrink-0 flex-row items-center gap-1.5 py-1"
+          >
+            <SymbolView name="eye" size={14} tintColor={iconColor} />
+            <Text key={rowSizing.textSizeKey} numberOfLines={1} className="text-sm">
+              <Text className="text-foreground-muted">{gt("Watch:")} </Text>
+              <Text className="font-t3-medium text-foreground">{gt("On track")}</Text>
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={entry.label}
             accessibilityState={{ expanded: entry.expanded, busy: loading }}
             onPress={toggle}
             hitSlop={4}
-            className="min-h-9 min-w-0 flex-1 flex-row items-center gap-1.5"
+            className="min-w-0 flex-1 flex-row items-center gap-1.5 py-1"
           >
-            <SymbolView name="eye" size={14} tintColor={iconColor} />
             <Text
-              key={rowSizing.textSizeKey}
+              key={`${rowSizing.textSizeKey}:detail`}
               numberOfLines={1}
               className="min-w-0 flex-1 text-sm text-foreground-muted"
             >
-              <Text className="text-foreground-muted">{gt("Watch:")} </Text>
-              <Text className="font-t3-medium text-foreground">{gt("On track")}</Text>
-              {detail ? ` · ${detail}` : ""}
+              {detail ? `· ${detail}` : ""}
               {error ? ` · ${error}` : ""}
             </Text>
             <ThreadDisclosureChevron
@@ -1973,24 +1992,6 @@ function RunFoldButton({
               tintColor={iconColor}
             />
           </Pressable>
-          {entry.expanded && watchedTitle ? (
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel={gt("Open watched thread {title}", { title: watchedTitle })}
-              hitSlop={6}
-              onPress={() =>
-                openLinkedThread({
-                  environmentId: String(environmentId),
-                  threadId: String(watchCheckIn.watchedThreadId),
-                })
-              }
-              className="max-w-36 shrink-0 px-1 py-1"
-            >
-              <Text numberOfLines={1} className="text-xs text-primary">
-                {gt("Open thread")}
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
       </View>
     );

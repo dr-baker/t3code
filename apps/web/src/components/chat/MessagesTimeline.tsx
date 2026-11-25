@@ -43,7 +43,10 @@ const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
 import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
-import { parseQuietWatchCheckIn } from "@t3tools/shared/threadWatchOversight";
+import {
+  extractWatchWakeReasonFromSummary,
+  parseQuietWatchCheckIn,
+} from "@t3tools/shared/threadWatchOversight";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   memo,
@@ -67,6 +70,7 @@ import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplat
 import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
 import {
   ArrowRightIcon,
+  ArrowUpRightIcon,
   BotIcon,
   CircleAlertIcon,
   EyeIcon,
@@ -75,6 +79,8 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
 } from "lucide-react";
+import { InlineButton } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Skeleton } from "../ui/skeleton";
 import { ExpandedImagePreview } from "./ExpandedImagePreview";
 import {
@@ -105,7 +111,7 @@ import {
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
-import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
+import { TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -1998,6 +2004,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
 
   if (watchCheckIn) {
     const watchedTitle = watchedShell?.title.trim() || watchCheckIn.watchedThreadTitle;
+    const wakeReason = extractWatchWakeReasonFromSummary(watchCheckIn.summary);
     const detail = watchCheckIn.note ?? watchedTitle;
     return (
       <div className="pb-1">
@@ -2020,54 +2027,90 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
               }
             },
           }}
-          icon={<EyeIcon className="block size-4 shrink-0 stroke-2 text-icon-muted" aria-hidden />}
           label={
-            <p className="flex min-w-0 w-full items-baseline gap-1 text-sm leading-relaxed">
-              <span className="shrink-0 text-muted-foreground">
-                <T>Watch:</T>
-              </span>
-              <span className="shrink-0 font-medium text-foreground">
-                <T>On track</T>
-              </span>
+            <div className="flex min-w-0 w-full items-center gap-1 text-sm leading-relaxed">
+              <Popover>
+                <PopoverTrigger
+                  openOnHover
+                  delay={150}
+                  render={
+                    <button
+                      type="button"
+                      aria-label={
+                        watchedTitle
+                          ? gt("Open watched thread {title}", { title: watchedTitle })
+                          : gt("Open watched thread")
+                      }
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        ctx.onOpenThread(watchCheckIn.watchedThreadId);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+                      }}
+                      className="group/watch-link inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+                    />
+                  }
+                >
+                  <span className="flex size-6 shrink-0 items-center justify-center">
+                    <EyeIcon
+                      className="block size-4 shrink-0 stroke-2 text-icon-muted transition-colors group-hover/watch-link:text-foreground"
+                      aria-hidden
+                    />
+                  </span>
+                  <span className="inline-flex items-baseline gap-1 decoration-from-font underline-offset-4 group-hover/watch-link:underline">
+                    <span className="shrink-0 text-muted-foreground">
+                      <T>Watch:</T>
+                    </span>
+                    <span className="shrink-0 font-medium text-foreground">
+                      <T>On track</T>
+                    </span>
+                  </span>
+                </PopoverTrigger>
+                <PopoverPopup tooltipStyle side="top" align="start" width="sm">
+                  <div className="flex flex-col gap-1 text-xs">
+                    <p className="text-muted-foreground">
+                      {wakeReason ? (
+                        <T>
+                          Watching · <Var>{wakeReason}</Var>
+                        </T>
+                      ) : (
+                        <T>Watching</T>
+                      )}
+                    </p>
+                    <InlineButton
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        ctx.onOpenThread(watchCheckIn.watchedThreadId);
+                      }}
+                    >
+                      <span className="min-w-0 truncate text-xs font-medium">
+                        {watchedTitle ?? gt("Watched thread")}
+                      </span>
+                      <ArrowUpRightIcon
+                        className="size-3 shrink-0 text-muted-foreground"
+                        aria-hidden
+                      />
+                    </InlineButton>
+                  </div>
+                </PopoverPopup>
+              </Popover>
               {detail ? (
-                <span className="min-w-0 truncate text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
                   {" · "}
                   {detail}
                   {error ? ` · ${error}` : ""}
                 </span>
               ) : error ? (
-                <span className="min-w-0 truncate text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
                   {" · "}
                   {error}
                 </span>
               ) : null}
-            </p>
+            </div>
           }
           trailing={
             <span className="flex shrink-0 items-center gap-1.5">
-              {watchedTitle && watchCheckIn.note ? (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label={gt("Open watched thread {title}", { title: watchedTitle })}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          ctx.onOpenThread(watchCheckIn.watchedThreadId);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") event.stopPropagation();
-                        }}
-                        className="max-w-44 shrink-0 cursor-pointer truncate rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-                      />
-                    }
-                  >
-                    {watchedTitle}
-                  </TooltipTrigger>
-                  <TooltipPopup side="top">{watchedTitle}</TooltipPopup>
-                </Tooltip>
-              ) : null}
               {row.expanded ? (
                 <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               ) : (
