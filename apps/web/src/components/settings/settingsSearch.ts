@@ -512,6 +512,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["sidebar pinned threads ready attention active unread completed pop out"],
   },
   {
+    id: "pinned-icon-fade-after-days",
+    title: msg("Fade pinned icons after"),
+    to: "/settings/general",
+    searchTerms: [msg("sidebar pins grayscale inactive days fade color")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",

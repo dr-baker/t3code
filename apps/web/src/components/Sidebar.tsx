@@ -6,7 +6,10 @@ import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { PinnedThreadDrawer } from "./sidebar/PinnedThreadDrawer";
 import { PinnedThreadActivity } from "./sidebar/PinnedThreadActivity";
-import { pinnedThreadNeedsAttention } from "./sidebar/PinnedThreadActivity.logic";
+import {
+  isPinnedThreadInactive,
+  pinnedThreadNeedsAttention,
+} from "./sidebar/PinnedThreadActivity.logic";
 import { createPinnedDrawerMotion } from "./sidebar/PinnedThreadDrawer.motion";
 import {
   dropThreadContext,
@@ -16,6 +19,8 @@ import {
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
 import { useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import * as Duration from "effect/Duration";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -992,6 +997,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const singleLineThreads = useClientSettings((s) => s.sidebarSingleLineThreads);
   const compactCards = useClientSettings((s) => s.sidebarCompactCards);
+  const pinnedIconFadeAfterDays = useClientSettings((s) => s.sidebarPinnedIconFadeAfterDays);
+  const pinnedIconFadeAfterMs = Duration.toMillis(Duration.days(pinnedIconFadeAfterDays));
   const [pinnedExpanded, setPinnedExpanded] = useLocalStorage(
     PINNED_DRAWER_EXPANDED_KEY,
     true,
@@ -3784,6 +3791,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                         title: thread.title,
                                         ghost: attentionPinnedKeys.has(key),
                                         active: routeRowThreadKey === key,
+                                        inactive:
+                                          pinnedIconFadeAfterDays > 0 &&
+                                          isPinnedThreadInactive(
+                                            thread,
+                                            toServerClock(
+                                              thread.environmentId,
+                                              Date.parse(snoozeNow),
+                                            ) - pinnedIconFadeAfterMs,
+                                          ),
                                         draggable:
                                           draggableThreadKeys.has(key) && optimisticDrop === null,
                                         icon: project ? (

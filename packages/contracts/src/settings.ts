@@ -97,6 +97,7 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
 );
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
 const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
+export const SidebarPinnedIconFadeAfterDays = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
@@ -562,6 +563,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("bottom")),
   ),
   sidebarPinnedMaxRows: Schema.Literals([1, 2, 3, 4, 5, 6]).pipe(
+    Schema.withDecodingDefault(Effect.succeed(2)),
+  ),
+  sidebarPinnedIconFadeAfterDays: SidebarPinnedIconFadeAfterDays.pipe(
     Schema.withDecodingDefault(Effect.succeed(2)),
   ),
   sidebarPinnedPopOutWhenReady: Schema.Boolean.pipe(
@@ -2149,6 +2153,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarPinnedPlacement: Schema.optionalKey(Schema.Literals(["top", "bottom"])),
   sidebarPinnedMaxRows: Schema.optionalKey(Schema.Literals([1, 2, 3, 4, 5, 6])),
+  sidebarPinnedIconFadeAfterDays: Schema.optionalKey(SidebarPinnedIconFadeAfterDays),
   sidebarPinnedPopOutWhenReady: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(

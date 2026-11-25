@@ -1,4 +1,8 @@
 {
+  "457336b1f54b1a84": "Atenuar los iconos fijados después de",
+  "bc89236cbab6c9c8": "Días de inactividad antes de que los iconos fijados se vuelvan grises al contraer la sección. Usa 0 para mantener el color.",
+  "144538c3ad778564": "Restablecer el valor predeterminado de atenuación de iconos fijados",
+  "091fd8c390b42e18": "barra lateral fijados escala de grises inactividad días atenuar color",
   "4bcfa3b976a421cf": "Chat lateral",
   "23be753133ae6950": "Hilo",
   "0001ae5846061bb6": "Hilo en {machine}",

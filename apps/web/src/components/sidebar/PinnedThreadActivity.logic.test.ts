@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { makeThreadFixture } from "../../test-fixtures";
 import {
+  isPinnedThreadInactive,
   pinnedThreadNeedsAttention,
   resolvePinnedThreadStatus,
   summarizePinnedActivity,
@@ -33,6 +34,18 @@ const latestRun = {
 };
 
 describe("pinned activity", () => {
+  it("ages pins from the latest message or run, using creation for empty threads", () => {
+    const cutoffMs = Date.parse(visited);
+    const empty = makeThreadFixture({ createdAt: visited, updatedAt: completed, latestRun: null });
+    expect(isPinnedThreadInactive(empty, cutoffMs)).toBe(true);
+    expect(isPinnedThreadInactive(empty, cutoffMs - 1)).toBe(false);
+    expect(isPinnedThreadInactive({ ...empty, latestUserMessageAt: completed }, cutoffMs)).toBe(
+      false,
+    );
+    expect(isPinnedThreadInactive({ ...empty, latestRun }, cutoffMs)).toBe(false);
+    expect(isPinnedThreadInactive({ ...empty, runtime }, cutoffMs)).toBe(false);
+  });
+
   it.each(["done", "input", "approval", "failed", "plan", "woke"])(
     "keeps a pin with %s attention in the drawer when pop-outs are disabled",
     (status) => {

@@ -1,4 +1,8 @@
 {
+  "457336b1f54b1a84": "Angeheftete Symbole ausgrauen nach",
+  "bc89236cbab6c9c8": "Tage ohne Aktivität, bis eingeklappte angeheftete Symbole grau werden. Mit 0 bleiben sie farbig.",
+  "144538c3ad778564": "Ausgrauen angehefteter Symbole auf den Standard zurücksetzen",
+  "091fd8c390b42e18": "Seitenleiste angeheftet Graustufen inaktiv Tage ausgrauen Farbe",
   "4bcfa3b976a421cf": "Nebenchat",
   "23be753133ae6950": "Thread",
   "0001ae5846061bb6": "Thread auf {machine}",

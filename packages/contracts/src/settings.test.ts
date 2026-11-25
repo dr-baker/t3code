@@ -584,6 +584,20 @@ describe("ClientSettings single-line sidebar", () => {
 });
 
 describe("ClientSettings pinned drawer", () => {
+  it("defaults the icon fade to two days and persists whole days including off", () => {
+    expect(decodeClientSettings({}).sidebarPinnedIconFadeAfterDays).toBe(2);
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("sidebarPinnedIconFadeAfterDays");
+    for (const days of [0, 3, 30]) {
+      const patch = decodeClientSettingsPatch({ sidebarPinnedIconFadeAfterDays: days });
+      expect(
+        decodeClientSettings(JSON.parse(JSON.stringify(patch))).sidebarPinnedIconFadeAfterDays,
+      ).toBe(days);
+    }
+    for (const days of [-1, 0.5, "2"]) {
+      expect(() => decodeClientSettingsPatch({ sidebarPinnedIconFadeAfterDays: days })).toThrow();
+    }
+  });
+
   it("preserves bottom placement and automatic pop-outs as defaults", () => {
     const settings = decodeClientSettings({});
     expect(settings.sidebarPinnedPlacement).toBe("bottom");
