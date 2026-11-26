@@ -12616,5 +12616,19 @@
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
   "91a1fb9f12d2524e": "Top",
   "306078a1dcf128c0": "Bottom",
-  "39b4070d872d2028": "Snooze"
+  "39b4070d872d2028": "Snooze",
+  "b58f900a5c4250a2": "Consigne de réécriture",
+  "f87a7ee4873e5c5c": "Les membres du conseil utilisent cette consigne par défaut.",
+  "ecd1c395461594b8": "Consigne de réécriture personnalisée",
+  "82d22b1f501a3339": "{model}, {source}",
+  "f2bdf3f608a4244e": "Consigne personnalisée",
+  "3de1abd27b60b731": "Consigne du conseil",
+  "d4ba8834c929844c": "Consigne de réécriture pour {model}",
+  "9a70044d0faa5945": "Source de la consigne",
+  "512c5f1a156a62d8": "Enregistrer la consigne",
+  "8d4c3fbcd8716d36": "Conseil de réécriture",
+  "74d40658a4dfeb7c": "réécriture consigne intégrée personnalisée",
+  "5552066e31a841fe": "Saisissez une consigne.",
+  "f1c2b5efcc7cc7e7": "Modifications non enregistrées",
+  "39d7304496631a8b": "Rétablir le texte par défaut"
 }

@@ -724,9 +724,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "rewrite-council",
-    title: "Rewrite council",
+    title: msg("Rewrite council"),
     to: "/settings/threads",
-    searchTerms: ["rewrites agents models reasoning effort"],
+    scope: "environment-defaults",
+    searchTerms: [
+      "rewrites agents models reasoning effort",
+      msg("rewrite prompt built-in custom instructions"),
+    ],
   },
   {
     id: "automatic-snooze-duration",

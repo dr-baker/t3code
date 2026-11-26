@@ -185,6 +185,26 @@ function withoutUnknownSecretProviderConfigs(
   ) as ServerSettings["secretProviders"];
 }
 
+function rewriteCouncilWriteError(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+  settingsPath: string,
+): ServerSettingsError | undefined {
+  const council = patch.rewriteCouncil;
+  if (council === undefined) return undefined;
+  if ("expected" in council) {
+    if (!Equal.equals(current.rewriteCouncil, council.expected)) {
+      return new ServerSettingsError({ settingsPath, operation: "rewrite-council-conflict" });
+    }
+  } else if (
+    current.rewriteCouncil.some((entry) => entry.prompt !== undefined) &&
+    !Equal.equals(current.rewriteCouncil, council)
+  ) {
+    return new ServerSettingsError({ settingsPath, operation: "rewrite-council-client-outdated" });
+  }
+  return undefined;
+}
+
 export function applyProviderInstanceMutation(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
@@ -543,6 +563,7 @@ function fallbackTextGenerationProvider(
 
 const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "backgroundActivity",
+  "rewritePrompt",
   "automaticGitFetchInterval",
   "providerHealthRefreshInterval",
   "sourceControlWriterModelSelection",
@@ -1203,6 +1224,9 @@ const make = Effect.gen(function* () {
             cause: parseFailure.value,
           });
         }
+        const councilError = rewriteCouncilWriteError(current, patch, settingsPath);
+        if (councilError) return yield* councilError;
+
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withoutRedirectedSimlockTokens(
@@ -1210,7 +1234,14 @@ const make = Effect.gen(function* () {
           withEchoedSecretReferences(current, yield* update(current)),
         );
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
-        const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
+        const council = patch.rewriteCouncil;
+        const policyPatch =
+          council && "expected" in council ? { ...patch, rewriteCouncil: council.entries } : patch;
+        const vetted = managed.vetWrite(
+          current,
+          yield* normalizeServerSettings(updated),
+          policyPatch,
+        );
         if (vetted._tag === "Locked") {
           return yield* new ServerSettingsError({
             settingsPath,

@@ -1107,7 +1107,15 @@ it.effect("a rewrite council starts atomically and brings only the chosen run ba
     const secondModel = { ...second.modelSelection, options: [{ id: "effort", value: "high" }] };
     const thirdModel = { ...firstModel, model: "attachment-model" };
     yield* settings.updateSettings({
-      rewriteCouncil: [firstModel, secondModel, thirdModel],
+      rewritePrompt: { mode: "custom", customInstructions: "Shared rewrite prompt" },
+      rewriteCouncil: [
+        firstModel,
+        {
+          ...secondModel,
+          prompt: { mode: "custom", customInstructions: "  Seat rewrite prompt  " },
+        },
+        { ...thirdModel, prompt: { mode: "custom", customInstructions: "   " } },
+      ],
       projectSettingsOverrides: {
         [projectId]: { providerInstances: { [second.instanceId]: { enabled: false } } },
       },
@@ -1198,7 +1206,10 @@ it.effect("a rewrite council starts atomically and brings only the chosen run ba
       assert.include(text, "Original source answer");
       assert.notInclude(text, "_SENTINEL");
       const run = child.runs.find((r) => r.id === candidate.runId)!;
-      assert.include(child.messages[0]!.text, "Skills used");
+      assert.equal(
+        child.messages[0]!.text,
+        candidate === artifactSeat ? "Seat rewrite prompt" : "Shared rewrite prompt",
+      );
       if (candidate === textSeat) {
         yield* writeAnswer(
           child.thread.id,

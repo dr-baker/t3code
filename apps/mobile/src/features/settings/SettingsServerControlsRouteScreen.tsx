@@ -299,6 +299,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         className="flex-1"
         contentContainerClassName="gap-6 px-5 pt-4"
@@ -425,15 +426,18 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   reference?.environment.serverConfig.environment.capabilities.rewrites &&
                   (targets.length === 1 ? (
                     <MobileRewriteCouncil
+                      key={reference.environment.environmentId}
                       environmentId={reference.environment.environmentId}
                       council={reference.settings.rewriteCouncil}
-                      disabled={disabledFor("rewriteCouncil")}
-                      onChange={(rewriteCouncil) => write({ rewriteCouncil })}
+                      prompt={reference.settings.rewritePrompt}
+                      councilDisabled={disabledFor("rewriteCouncil")}
+                      promptDisabled={disabledFor("rewritePrompt")}
+                      onChange={write}
                     />
                   ) : (
-                    <SettingsSection title="Rewrite council">
+                    <SettingsSection title={gt("Rewrite council")}>
                       <Text className="p-3 text-sm text-foreground-muted">
-                        Select an environment to configure its council.
+                        {gt("Select an environment to configure its council.")}
                       </Text>
                     </SettingsSection>
                   ))}

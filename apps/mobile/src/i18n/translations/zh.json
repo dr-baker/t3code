@@ -5470,5 +5470,22 @@
   "3f39f9afd672194b": "Partial total. Some turns, models, or provider-native subagents are not included.",
   "c36d3c43ec6050c3": "Turn cost: {label}",
   "a4779d73c2e5ea1c": "Turn API cost",
-  "11922c8159ead003": "Days of inactivity"
+  "11922c8159ead003": "Days of inactivity",
+  "8d4c3fbcd8716d36": "改写小组",
+  "e40e6d4ec89b5365": "Default",
+  "82d22b1f501a3339": "{model}，{source}",
+  "f2bdf3f608a4244e": "自定义提示词",
+  "3de1abd27b60b731": "小组提示词",
+  "1728816d08843f29": "从小组移除 {model}",
+  "9a70044d0faa5945": "提示词来源",
+  "7703d0d4b0cf358c": "添加模型",
+  "b58f900a5c4250a2": "改写提示词",
+  "c9a7c50f6de62fd6": "内置",
+  "b5702d0b64866b08": "自定义",
+  "ecd1c395461594b8": "自定义改写提示词",
+  "b3ca8a24585a95ae": "保存提示词",
+  "571af0fe347e8d1c": "选择一个环境来配置其改写小组。",
+  "64ded830de9b76ba": "请输入提示词。",
+  "c0ba3f6756b09f30": "未保存的更改",
+  "9121227643da2ae2": "恢复默认文本"
 }

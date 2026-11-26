@@ -9,6 +9,9 @@ const { Children, mocks } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => children,
   mocks: {
     branchNaming: { onChange: (_patch: ServerSettingsPatch) => {} },
+    promptInput: { value: "", onChangeText: (_text: string) => {} },
+    configAtom: {},
+    config: { providers: [], environment: { capabilities: { rewritePrompts: true } } },
     updateSettings: vi.fn(),
     alert: vi.fn(),
     targets: [] as ReturnType<typeof environment>[],
@@ -19,6 +22,7 @@ const { Children, mocks } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   View: Children,
+  useWindowDimensions: () => ({ fontScale: 1 }),
   Alert: { alert: mocks.alert },
   Pressable: ({
     children,
@@ -37,7 +41,8 @@ vi.mock("react-native", () => ({
   ),
 }));
 vi.mock("@effect/atom-react", () => ({
-  useAtomValue: () => AsyncResult.success({}),
+  useAtomValue: (atom: unknown) =>
+    atom === mocks.configAtom ? mocks.config : AsyncResult.success({}),
   useAtomSet: () => () => {},
 }));
 vi.mock("../../state/preferences", () => ({
@@ -60,7 +65,9 @@ vi.mock("../../state/session", () => ({
         .filter((environmentId) => !mocks.readOnly.has(environmentId)),
     ),
 }));
-vi.mock("../../state/server", () => ({ serverEnvironment: { updateSettings: {} } }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { updateSettings: {}, configValueAtom: () => mocks.configAtom },
+}));
 vi.mock("../../state/environments", () => ({ useEnvironments: () => ({ environments: [] }) }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => mocks.updateSettings,
@@ -71,7 +78,15 @@ vi.mock("../threads/thread-settings-options", () => ({
 }));
 vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Children }));
 vi.mock("../../components/ui/Menu", () => ({ Menu: Children }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: Children,
+  AppTextInput: (props: typeof mocks.promptInput) => {
+    mocks.promptInput = props;
+    return null;
+  },
+}));
+vi.mock("../../components/ui/RowPressable", () => ({ RowPressable: Children }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
     label,
@@ -160,7 +175,11 @@ function environment(environmentId: string, label: string) {
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
-        capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
+        capabilities: {
+          projectSettingsOverrides: true,
+          threadAutoSettlement: true,
+          rewrites: false,
+        },
       },
     },
   };
@@ -222,6 +241,34 @@ describe("SettingsServerControlsRouteScreen", () => {
     // Both rewrite the whole project override, so a second write planned now would drop the first.
     expect(mocks.updateSettings).toHaveBeenCalledOnce();
     await act(async () => pending.resolve(AsyncResult.success(undefined)));
+  });
+
+  it("keeps spaces and line breaks typed at the end of a saved rewrite prompt", async () => {
+    const target = environment("local", "Local");
+    const saved = "Lead with the answer.";
+    target.serverConfig.environment.capabilities.rewrites = true;
+    target.serverConfig.settings.rewritePrompt = { mode: "custom", customInstructions: saved };
+    mocks.targets = [target];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    for (const suffix of [" ", "\n", "\nThen give one example."]) {
+      act(() => mocks.promptInput.onChangeText(saved + suffix));
+      expect(mocks.promptInput.value).toBe(saved + suffix);
+    }
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+
+    const save = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Save prompt",
+    )!;
+    await act(async () => save.click());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "local",
+      input: {
+        patch: {
+          rewritePrompt: { mode: "custom", customInstructions: saved + "\nThen give one example." },
+        },
+      },
+    });
   });
 
   it("disables auto-settle when a selected environment cannot save settings", () => {

@@ -12616,5 +12616,19 @@
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
   "91a1fb9f12d2524e": "Top",
   "306078a1dcf128c0": "Bottom",
-  "39b4070d872d2028": "Snooze"
+  "39b4070d872d2028": "Snooze",
+  "b58f900a5c4250a2": "Instruções de reescrita",
+  "f87a7ee4873e5c5c": "Os membros do conselho usam estas instruções por padrão.",
+  "ecd1c395461594b8": "Instruções personalizadas de reescrita",
+  "82d22b1f501a3339": "{model}, {source}",
+  "f2bdf3f608a4244e": "Instruções personalizadas",
+  "3de1abd27b60b731": "Instruções do conselho",
+  "d4ba8834c929844c": "Instruções de reescrita para {model}",
+  "9a70044d0faa5945": "Origem das instruções",
+  "512c5f1a156a62d8": "Salvar instruções",
+  "8d4c3fbcd8716d36": "Conselho de reescrita",
+  "74d40658a4dfeb7c": "reescrita instruções integradas personalizadas",
+  "5552066e31a841fe": "Digite as instruções.",
+  "f1c2b5efcc7cc7e7": "Alterações não salvas",
+  "39d7304496631a8b": "Restaurar texto padrão"
 }
