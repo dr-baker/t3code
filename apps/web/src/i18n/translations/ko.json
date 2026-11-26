@@ -12560,5 +12560,19 @@
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
   "91a1fb9f12d2524e": "Top",
   "306078a1dcf128c0": "Bottom",
-  "39b4070d872d2028": "Snooze"
+  "39b4070d872d2028": "Snooze",
+  "b58f900a5c4250a2": "재작성 프롬프트",
+  "f87a7ee4873e5c5c": "협의회 구성원은 기본적으로 이 프롬프트를 사용합니다.",
+  "ecd1c395461594b8": "맞춤 재작성 프롬프트",
+  "82d22b1f501a3339": "{model}, {source}",
+  "f2bdf3f608a4244e": "맞춤 프롬프트",
+  "3de1abd27b60b731": "협의회 프롬프트",
+  "d4ba8834c929844c": "{model}의 재작성 프롬프트",
+  "9a70044d0faa5945": "프롬프트 출처",
+  "512c5f1a156a62d8": "프롬프트 저장",
+  "8d4c3fbcd8716d36": "재작성 협의회",
+  "74d40658a4dfeb7c": "재작성 프롬프트 내장 맞춤 지침",
+  "5552066e31a841fe": "프롬프트를 입력하세요.",
+  "f1c2b5efcc7cc7e7": "저장되지 않은 변경 사항",
+  "39d7304496631a8b": "기본 텍스트 복원"
 }

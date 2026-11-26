@@ -12616,5 +12616,19 @@
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
   "91a1fb9f12d2524e": "Top",
   "306078a1dcf128c0": "Bottom",
-  "39b4070d872d2028": "Snooze"
+  "39b4070d872d2028": "Snooze",
+  "b58f900a5c4250a2": "Anweisung zur Überarbeitung",
+  "f87a7ee4873e5c5c": "Die Ratsmitglieder verwenden diese Anweisung standardmäßig.",
+  "ecd1c395461594b8": "Eigene Überarbeitungsanweisung",
+  "82d22b1f501a3339": "{model}, {source}",
+  "f2bdf3f608a4244e": "Eigene Anweisung",
+  "3de1abd27b60b731": "Ratsanweisung",
+  "d4ba8834c929844c": "Überarbeitungsanweisung für {model}",
+  "9a70044d0faa5945": "Quelle der Anweisung",
+  "512c5f1a156a62d8": "Anweisung speichern",
+  "8d4c3fbcd8716d36": "Überarbeitungsrat",
+  "74d40658a4dfeb7c": "Überarbeitung Anweisung integriert benutzerdefiniert",
+  "5552066e31a841fe": "Gib eine Anweisung ein.",
+  "f1c2b5efcc7cc7e7": "Ungespeicherte Änderungen",
+  "39d7304496631a8b": "Standardtext wiederherstellen"
 }

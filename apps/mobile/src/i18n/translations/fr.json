@@ -5479,5 +5479,22 @@
   "3f39f9afd672194b": "Partial total. Some turns, models, or provider-native subagents are not included.",
   "c36d3c43ec6050c3": "Turn cost: {label}",
   "a4779d73c2e5ea1c": "Turn API cost",
-  "11922c8159ead003": "Days of inactivity"
+  "11922c8159ead003": "Days of inactivity",
+  "8d4c3fbcd8716d36": "Conseil de réécriture",
+  "e40e6d4ec89b5365": "Default",
+  "82d22b1f501a3339": "{model}, {source}",
+  "f2bdf3f608a4244e": "Consigne personnalisée",
+  "3de1abd27b60b731": "Consigne du conseil",
+  "1728816d08843f29": "Retirer {model} du conseil",
+  "9a70044d0faa5945": "Source de la consigne",
+  "7703d0d4b0cf358c": "Ajouter un modèle",
+  "b58f900a5c4250a2": "Consigne de réécriture",
+  "c9a7c50f6de62fd6": "Intégrée",
+  "b5702d0b64866b08": "Personnalisée",
+  "ecd1c395461594b8": "Consigne de réécriture personnalisée",
+  "b3ca8a24585a95ae": "Enregistrer la consigne",
+  "571af0fe347e8d1c": "Sélectionnez un environnement pour configurer son conseil.",
+  "64ded830de9b76ba": "Saisissez une consigne.",
+  "c0ba3f6756b09f30": "Modifications non enregistrées",
+  "9121227643da2ae2": "Rétablir le texte par défaut"
 }

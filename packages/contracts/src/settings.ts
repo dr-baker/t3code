@@ -35,6 +35,11 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import {
+  DEFAULT_REWRITE_PROMPT_SETTINGS,
+  RewriteCouncilEntry,
+  RewritePromptSettings,
+} from "./rewritePrompt.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
@@ -1564,7 +1569,12 @@ export const ServerSettings = Schema.Struct({
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  rewriteCouncil: Schema.Array(ModelSelection).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  rewriteCouncil: Schema.Array(RewriteCouncilEntry).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  rewritePrompt: RewritePromptSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_REWRITE_PROMPT_SETTINGS)),
+  ),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({
@@ -1782,6 +1792,8 @@ export const ServerSettingsOperation = Schema.Literals([
   "write-file",
   "prepare-directory",
   "write-managed-setting",
+  "rewrite-council-conflict",
+  "rewrite-council-client-outdated",
   "use-disallowed-provider",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
@@ -1806,6 +1818,12 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   },
 ) {
   override get message(): string {
+    if (this.operation === "rewrite-council-conflict") {
+      return "The rewrite council changed. Review the current council and save again.";
+    }
+    if (this.operation === "rewrite-council-client-outdated") {
+      return "Update this client to edit a rewrite council with custom prompts.";
+    }
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
     }
@@ -1978,7 +1996,16 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
-  rewriteCouncil: Schema.optionalKey(Schema.Array(ModelSelection)),
+  rewriteCouncil: Schema.optionalKey(
+    Schema.Union([
+      Schema.Array(RewriteCouncilEntry),
+      Schema.Struct({
+        expected: Schema.Array(RewriteCouncilEntry),
+        entries: Schema.Array(RewriteCouncilEntry),
+      }),
+    ]),
+  ),
+  rewritePrompt: Schema.optionalKey(RewritePromptSettings),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),

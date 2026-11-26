@@ -171,6 +171,40 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.deepEqual(settings.providerModelPreferences?.[provider]?.modelOrder, ["luna", "sol"]);
     }).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect("persists rewrite prompts and rejects stale or older council edits", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const first = { instanceId: ProviderInstanceId.make("codex"), model: "first" };
+      const second = { ...first, model: "second" };
+      const council = [first, second];
+      const custom = { mode: "custom" as const, customInstructions: "Use short paragraphs." };
+      yield* service.updateSettings({ rewriteCouncil: council, responseStreamingMode: "turn" });
+      yield* service.updateSettings({
+        rewritePrompt: custom,
+        rewriteCouncil: { expected: council, entries: [{ ...first, prompt: custom }, second] },
+      });
+
+      const conflict = yield* service
+        .updateSettings({
+          rewriteCouncil: { expected: council, entries: [first, { ...second, prompt: custom }] },
+        })
+        .pipe(Effect.flip);
+      assert.equal(conflict.operation, "rewrite-council-conflict");
+      const outdated = yield* service
+        .updateSettings({ rewriteCouncil: [second] })
+        .pipe(Effect.flip);
+      assert.equal(outdated.operation, "rewrite-council-client-outdated");
+
+      yield* service.updateSettings({ rewritePrompt: { ...custom, mode: "default" } });
+      const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+      assert.deepEqual(saved.rewritePrompt, { ...custom, mode: "default" });
+      assert.deepEqual(saved.rewriteCouncil, [{ ...first, prompt: custom }, second]);
+      assert.equal(saved.responseStreamingMode, "turn");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("persists and broadcasts model preferences to other connected clients", () =>
     Effect.scoped(
       Effect.gen(function* () {

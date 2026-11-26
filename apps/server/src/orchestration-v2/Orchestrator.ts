@@ -33,6 +33,7 @@ import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
+  resolveRewritePrompt,
   NonNegativeInt,
   type NodeId,
   type ModelSelection,
@@ -6634,7 +6635,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.type === "thread.rewrites.start") {
       if (rewrites) return;
       const settings = yield* serverSettings.getSettings.pipe(mapDispatchError(command));
-      const { rewriteCouncil } = settings;
+      const { rewriteCouncil, rewritePrompt } = settings;
       if (!rewriteCouncil.length)
         return yield* reject("Choose your rewrite council in Settings → Threads.");
       const disabledSeat = rewriteCouncil.find(
@@ -6646,8 +6647,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           `Rewrite council provider ${disabledSeat.instanceId} is disabled for this project.`,
         );
       }
+      const councilPrompt = resolveRewritePrompt(rewritePrompt);
       const candidates = [];
-      for (const modelSelection of rewriteCouncil) {
+      for (const { prompt, ...modelSelection } of rewriteCouncil) {
         const threadId = ThreadId.make(`rewrite-${command.commandId}-${candidates.length + 1}`);
         const childCommandId = CommandId.make(`${command.commandId}:${threadId}`);
         yield* dispatchThreadFork(
@@ -6674,7 +6676,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             modelSelection,
             attachments: [],
             dispatchMode: { type: "start_immediately" },
-            text: "Rewrite the last assistant answer to give the user the information they need. Choose your own structure, examples, and level of detail. Use the original request as context for writing the answer. Do not repeat the underlying task or change project files. Use any available skills that improve the presentation, including visualizations when helpful. End with a Skills used line listing the skills you actually used, or None.",
+            text: resolveRewritePrompt(prompt, councilPrompt),
           },
           events,
           effects,

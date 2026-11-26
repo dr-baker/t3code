@@ -5485,5 +5485,22 @@
   "3f39f9afd672194b": "Partial total. Some turns, models, or provider-native subagents are not included.",
   "c36d3c43ec6050c3": "Turn cost: {label}",
   "a4779d73c2e5ea1c": "Turn API cost",
-  "11922c8159ead003": "Days of inactivity"
+  "11922c8159ead003": "Days of inactivity",
+  "8d4c3fbcd8716d36": "Überarbeitungsrat",
+  "e40e6d4ec89b5365": "Default",
+  "82d22b1f501a3339": "{model}, {source}",
+  "f2bdf3f608a4244e": "Eigene Anweisung",
+  "3de1abd27b60b731": "Ratsanweisung",
+  "1728816d08843f29": "{model} aus dem Rat entfernen",
+  "9a70044d0faa5945": "Quelle der Anweisung",
+  "7703d0d4b0cf358c": "Modell hinzufügen",
+  "b58f900a5c4250a2": "Anweisung zur Überarbeitung",
+  "c9a7c50f6de62fd6": "Integriert",
+  "b5702d0b64866b08": "Benutzerdefiniert",
+  "ecd1c395461594b8": "Eigene Überarbeitungsanweisung",
+  "b3ca8a24585a95ae": "Anweisung speichern",
+  "571af0fe347e8d1c": "Wähle eine Umgebung aus, um ihren Rat einzurichten.",
+  "64ded830de9b76ba": "Gib eine Anweisung ein.",
+  "c0ba3f6756b09f30": "Ungespeicherte Änderungen",
+  "9121227643da2ae2": "Standardtext wiederherstellen"
 }

@@ -391,6 +391,7 @@ export function applyServerSettingsPatch(
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     migrateModelPreferences,
+    rewriteCouncil,
     setModelFavorites,
     setModelsHidden,
     setProviderModelOrder,
@@ -504,6 +505,12 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    rewriteCouncil:
+      rewriteCouncil === undefined
+        ? current.rewriteCouncil
+        : "expected" in rewriteCouncil
+          ? rewriteCouncil.entries
+          : rewriteCouncil,
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

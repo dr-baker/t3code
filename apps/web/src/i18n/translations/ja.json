@@ -12565,5 +12565,19 @@
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
   "91a1fb9f12d2524e": "Top",
   "306078a1dcf128c0": "Bottom",
-  "39b4070d872d2028": "Snooze"
+  "39b4070d872d2028": "Snooze",
+  "b58f900a5c4250a2": "書き直しプロンプト",
+  "f87a7ee4873e5c5c": "各メンバーは既定でこのプロンプトを使います。",
+  "ecd1c395461594b8": "カスタム書き直しプロンプト",
+  "82d22b1f501a3339": "{model}、{source}",
+  "f2bdf3f608a4244e": "カスタムプロンプト",
+  "3de1abd27b60b731": "評議会のプロンプト",
+  "d4ba8834c929844c": "{model} の書き直しプロンプト",
+  "9a70044d0faa5945": "プロンプトの取得元",
+  "512c5f1a156a62d8": "プロンプトを保存",
+  "8d4c3fbcd8716d36": "書き直し評議会",
+  "74d40658a4dfeb7c": "書き直し プロンプト 組み込み カスタム 指示",
+  "5552066e31a841fe": "プロンプトを入力してください。",
+  "f1c2b5efcc7cc7e7": "未保存の変更",
+  "39d7304496631a8b": "既定のテキストに戻す"
 }

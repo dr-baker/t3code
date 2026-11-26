@@ -5460,5 +5460,22 @@
   "3f39f9afd672194b": "Partial total. Some turns, models, or provider-native subagents are not included.",
   "c36d3c43ec6050c3": "Turn cost: {label}",
   "a4779d73c2e5ea1c": "Turn API cost",
-  "11922c8159ead003": "Days of inactivity"
+  "11922c8159ead003": "Days of inactivity",
+  "8d4c3fbcd8716d36": "書き直し評議会",
+  "e40e6d4ec89b5365": "Default",
+  "82d22b1f501a3339": "{model}、{source}",
+  "f2bdf3f608a4244e": "カスタムプロンプト",
+  "3de1abd27b60b731": "評議会のプロンプト",
+  "1728816d08843f29": "{model} を評議会から削除",
+  "9a70044d0faa5945": "プロンプトの取得元",
+  "7703d0d4b0cf358c": "モデルを追加",
+  "b58f900a5c4250a2": "書き直しプロンプト",
+  "c9a7c50f6de62fd6": "組み込み",
+  "b5702d0b64866b08": "カスタム",
+  "ecd1c395461594b8": "カスタム書き直しプロンプト",
+  "b3ca8a24585a95ae": "プロンプトを保存",
+  "571af0fe347e8d1c": "環境を選んで評議会を設定します。",
+  "64ded830de9b76ba": "プロンプトを入力してください。",
+  "c0ba3f6756b09f30": "未保存の変更",
+  "9121227643da2ae2": "既定のテキストに戻す"
 }

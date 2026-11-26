@@ -12642,5 +12642,19 @@
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
   "91a1fb9f12d2524e": "Top",
   "306078a1dcf128c0": "Bottom",
-  "39b4070d872d2028": "Snooze"
+  "39b4070d872d2028": "Snooze",
+  "b58f900a5c4250a2": "改写提示词",
+  "f87a7ee4873e5c5c": "小组成员默认使用此提示词。",
+  "ecd1c395461594b8": "自定义改写提示词",
+  "82d22b1f501a3339": "{model}，{source}",
+  "f2bdf3f608a4244e": "自定义提示词",
+  "3de1abd27b60b731": "小组提示词",
+  "d4ba8834c929844c": "{model} 的改写提示词",
+  "9a70044d0faa5945": "提示词来源",
+  "512c5f1a156a62d8": "保存提示词",
+  "8d4c3fbcd8716d36": "改写小组",
+  "74d40658a4dfeb7c": "改写 提示词 内置 自定义 指令",
+  "5552066e31a841fe": "请输入提示词。",
+  "f1c2b5efcc7cc7e7": "未保存的更改",
+  "39d7304496631a8b": "恢复默认文本"
 }

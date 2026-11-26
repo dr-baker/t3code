@@ -521,7 +521,9 @@ function droppedSettingKeys(write: ScopedServerWrite, saved: ServerSettings | un
   if (saved === undefined) return [];
   return Object.entries(write.patch).flatMap(([key, value]) =>
     writeWasDropped(
-      value,
+      key === "rewriteCouncil" && isPlainObject(value) && "expected" in value && "entries" in value
+        ? value.entries
+        : value,
       write.previous[key as keyof ServerSettings],
       saved[key as keyof ServerSettings],
     )

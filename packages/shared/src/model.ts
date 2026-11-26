@@ -68,13 +68,21 @@ function getProviderOptionBooleanSelectionValue(
   return typeof value === "boolean" ? value : undefined;
 }
 
-export function rewriteCouncilSeats(council: ReadonlyArray<ModelSelection>) {
+export function rewriteCouncilSeats<Selection extends ModelSelection>(
+  council: ReadonlyArray<Selection>,
+) {
+  const entries = council.map((selection) => ({
+    selection,
+    modelKey: JSON.stringify([selection.instanceId, selection.model]),
+  }));
+  const counts = new Map<string, number>();
+  for (const { modelKey } of entries) counts.set(modelKey, (counts.get(modelKey) ?? 0) + 1);
   const occurrences = new Map<string, number>();
-  return council.map((selection) => {
-    const modelKey = JSON.stringify([selection.instanceId, selection.model]);
+  return entries.map(({ selection, modelKey }) => {
     const occurrence = (occurrences.get(modelKey) ?? 0) + 1;
     occurrences.set(modelKey, occurrence);
-    return { selection, key: modelKey + "/" + occurrence };
+    const count = counts.get(modelKey) ?? 1;
+    return { selection, key: `${modelKey}/${occurrence}/${count}`, duplicated: count > 1 };
   });
 }
 

@@ -5464,5 +5464,22 @@
   "3f39f9afd672194b": "Partial total. Some turns, models, or provider-native subagents are not included.",
   "c36d3c43ec6050c3": "Turn cost: {label}",
   "a4779d73c2e5ea1c": "Turn API cost",
-  "11922c8159ead003": "Days of inactivity"
+  "11922c8159ead003": "Days of inactivity",
+  "8d4c3fbcd8716d36": "재작성 협의회",
+  "e40e6d4ec89b5365": "Default",
+  "82d22b1f501a3339": "{model}, {source}",
+  "f2bdf3f608a4244e": "맞춤 프롬프트",
+  "3de1abd27b60b731": "협의회 프롬프트",
+  "1728816d08843f29": "협의회에서 {model} 제거",
+  "9a70044d0faa5945": "프롬프트 출처",
+  "7703d0d4b0cf358c": "모델 추가",
+  "b58f900a5c4250a2": "재작성 프롬프트",
+  "c9a7c50f6de62fd6": "내장",
+  "b5702d0b64866b08": "맞춤",
+  "ecd1c395461594b8": "맞춤 재작성 프롬프트",
+  "b3ca8a24585a95ae": "프롬프트 저장",
+  "571af0fe347e8d1c": "환경을 선택해 협의회를 설정하세요.",
+  "64ded830de9b76ba": "프롬프트를 입력하세요.",
+  "c0ba3f6756b09f30": "저장되지 않은 변경 사항",
+  "9121227643da2ae2": "기본 텍스트 복원"
 }
