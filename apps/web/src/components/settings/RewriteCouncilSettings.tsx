@@ -40,6 +40,13 @@ import {
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 
+type RewritePromptControl = {
+  prompt: RewritePromptSettings;
+  fallback: string;
+  disabled: boolean;
+  onSave: (prompt: RewritePromptSettings, onFailed?: () => void) => void;
+};
+
 export function RewriteCouncilSettings({
   environmentId,
   providers,
@@ -76,8 +83,13 @@ export function RewriteCouncilSettings({
       { rewriteCouncil: supportsPrompts ? { expected: council, entries } : entries },
       onFailed ? { onFailed } : undefined,
     );
-  const savePrompt = (rewritePrompt: RewritePromptSettings, onFailed?: () => void) =>
-    update({ rewritePrompt }, onFailed ? { onFailed } : undefined);
+  const sharedPrompt: RewritePromptControl = {
+    prompt: rewritePrompt,
+    fallback: DEFAULT_REWRITE_PROMPT,
+    disabled: promptDisabled,
+    onSave: (rewritePrompt, onFailed) =>
+      update({ rewritePrompt }, onFailed ? { onFailed } : undefined),
+  };
   const replace = (index: number, selection: RewriteCouncilEntry, onFailed?: () => void) =>
     save(
       council.map((seat, i) => (i === index ? selection : seat)),
@@ -203,26 +215,13 @@ export function RewriteCouncilSettings({
             <RewritePromptModeSelect
               label={gt("Rewrite prompt")}
               defaultLabel={gt("Built-in")}
-              mode={rewritePrompt.mode}
-              disabled={promptDisabled}
-              onChange={(mode) =>
-                savePrompt(selectRewritePromptMode(rewritePrompt, mode, DEFAULT_REWRITE_PROMPT))
-              }
+              {...sharedPrompt}
             />
           }
         >
           {rewritePrompt.mode === "custom" ? (
             <div className="mt-3 max-w-2xl pb-3.5">
-              <RewritePromptEditor
-                key={environmentId}
-                label={gt("Custom rewrite prompt")}
-                value={rewritePrompt.customInstructions}
-                fallback={DEFAULT_REWRITE_PROMPT}
-                disabled={promptDisabled}
-                onSave={(customInstructions, onFailed) =>
-                  savePrompt({ mode: "custom", customInstructions }, onFailed)
-                }
-              />
+              <RewritePromptEditor key={environmentId} {...sharedPrompt} />
             </div>
           ) : null}
         </SettingsRow>
@@ -234,23 +233,21 @@ export function RewriteCouncilSettings({
 function RewritePromptModeSelect({
   label,
   defaultLabel,
-  mode,
+  prompt,
+  fallback,
   disabled,
-  onChange,
-}: {
-  label: string;
-  defaultLabel: string;
-  mode: RewritePromptSettings["mode"];
-  disabled: boolean;
-  onChange: (mode: RewritePromptSettings["mode"]) => void;
-}) {
+  onSave,
+}: RewritePromptControl & { label: string; defaultLabel: string }) {
   const gt = useGT();
+  const { mode } = prompt;
   return (
     <Select
       value={mode}
       disabled={disabled}
       onValueChange={(value) => {
-        if (value === "default" || value === "custom") onChange(value);
+        if (value === "default" || value === "custom") {
+          onSave(selectRewritePromptMode(prompt, value, fallback));
+        }
       }}
     >
       <SelectTrigger size="sm" aria-label={label}>
@@ -266,19 +263,9 @@ function RewritePromptModeSelect({
   );
 }
 
-function RewritePromptEditor({
-  label,
-  value,
-  fallback,
-  disabled,
-  onSave,
-}: {
-  label: string;
-  value: string;
-  fallback: string;
-  disabled: boolean;
-  onSave: (text: string, onFailed: () => void) => void;
-}) {
+function RewritePromptEditor({ prompt, fallback, disabled, onSave }: RewritePromptControl) {
+  const gt = useGT();
+  const value = prompt.customInstructions;
   const [draft, setDraft] = useState<string | null>(null);
   const text = (draft ?? value).trim();
   const dirty = text !== value.trim();
@@ -290,11 +277,13 @@ function RewritePromptEditor({
         event.preventDefault();
         if (!canSave) return;
         setDraft(null);
-        onSave(text, () => setDraft((current) => current ?? text));
+        onSave({ mode: "custom", customInstructions: text }, () =>
+          setDraft((current) => current ?? text),
+        );
       }}
     >
       <Textarea
-        aria-label={label}
+        aria-label={gt("Custom rewrite prompt")}
         rows={5}
         maxLength={REWRITE_PROMPT_MAX_LENGTH}
         value={draft ?? value}
@@ -326,33 +315,20 @@ function RewritePromptEditor({
   );
 }
 
-function CouncilEntryPrompt({
-  model,
-  prompt,
-  fallback,
-  disabled,
-  onSave,
-}: {
-  model: string;
-  prompt: RewritePromptSettings;
-  fallback: string;
-  disabled: boolean;
-  onSave: (prompt: RewritePromptSettings, onFailed?: () => void) => void;
-}) {
+function CouncilEntryPrompt({ model, ...control }: RewritePromptControl & { model: string }) {
   const gt = useGT();
+  const { prompt, fallback, disabled } = control;
   const custom = prompt.mode === "custom";
+  const source = custom ? gt("Custom prompt") : gt("Council prompt");
   return (
     <Popover>
       <PopoverTrigger
         render={<Button size="xs" variant={custom ? "outline" : "ghost-muted"} />}
-        aria-label={gt("{model}, {source}", {
-          model,
-          source: custom ? gt("Custom prompt") : gt("Council prompt"),
-        })}
+        aria-label={gt("{model}, {source}", { model, source })}
         disabled={disabled}
       >
         <FilePenLineIcon />
-        {custom ? gt("Custom prompt") : gt("Prompt")}
+        {custom ? source : gt("Prompt")}
       </PopoverTrigger>
       <PopoverPopup width="lg" side="top" align="end" keepMounted>
         <div className="flex flex-col gap-3">
@@ -362,22 +338,12 @@ function CouncilEntryPrompt({
               <RewritePromptModeSelect
                 label={gt("Prompt source")}
                 defaultLabel={gt("Council prompt")}
-                mode={prompt.mode}
-                disabled={disabled}
-                onChange={(mode) => onSave(selectRewritePromptMode(prompt, mode, fallback))}
+                {...control}
               />
             </div>
           </div>
           {custom ? (
-            <RewritePromptEditor
-              label={gt("Custom rewrite prompt")}
-              value={prompt.customInstructions}
-              fallback={fallback}
-              disabled={disabled}
-              onSave={(customInstructions, onFailed) =>
-                onSave({ mode: "custom", customInstructions }, onFailed)
-              }
-            />
+            <RewritePromptEditor {...control} />
           ) : (
             <Textarea aria-label={gt("Council prompt")} rows={3} value={fallback} readOnly />
           )}

@@ -46,6 +46,8 @@ export function MobileRewriteCouncil({
   const councilPrompt = resolveRewritePrompt(prompt);
   const saveCouncil = (entries: ReadonlyArray<RewriteCouncilEntry>) =>
     onChange({ rewriteCouncil: supportsPrompts ? { expected: council, entries } : entries });
+  const replaceSeat = (index: number, entry: RewriteCouncilEntry) =>
+    saveCouncil(council.map((seat, i) => (i === index ? entry : seat)));
   const options = buildModelOptions(config, null, undefined, null).filter(
     (o) => !o.isUnavailable && !o.isHidden,
   );
@@ -54,18 +56,15 @@ export function MobileRewriteCouncil({
     const model = options.find((o) => o.key === key);
     if (!model || councilDisabled) return;
     setOpenEntry(null);
-    saveCouncil(
-      index === council.length
-        ? [...council, model.selection]
-        : council.map((seat, i) =>
-            i === index
-              ? {
-                  ...model.selection,
-                  ...(seat.prompt === undefined ? {} : { prompt: seat.prompt }),
-                }
-              : seat,
-          ),
-    );
+    const seat = council[index];
+    if (seat) {
+      replaceSeat(
+        index,
+        seat.prompt ? { ...model.selection, prompt: seat.prompt } : model.selection,
+      );
+    } else {
+      saveCouncil([...council, model.selection]);
+    }
   }
   return (
     <SettingsSection title={gt("Rewrites")}>
@@ -80,6 +79,7 @@ export function MobileRewriteCouncil({
           const name = option?.label ?? seat.model;
           const model = duplicated ? `${name} #${index + 1}` : name;
           const custom = seat.prompt?.mode === "custom";
+          const expanded = openEntry === key;
           return (
             <View key={key} className={index === 0 ? "gap-2" : "gap-2 border-t border-border pt-2"}>
               <View className="flex-row flex-wrap items-center gap-2">
@@ -95,7 +95,7 @@ export function MobileRewriteCouncil({
                     disabled={councilDisabled}
                     className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
                   >
-                    <Text className="text-foreground">{option?.label ?? seat.model}</Text>
+                    <Text className="text-foreground">{name}</Text>
                   </Pressable>
                 </CouncilMenu>
                 {descriptors.map((d) =>
@@ -108,19 +108,13 @@ export function MobileRewriteCouncil({
                         .map((c) => ({ id: c.id, title: c.label }))}
                       onPressAction={({ nativeEvent }) =>
                         !councilDisabled &&
-                        saveCouncil(
-                          council.map((s, i) =>
-                            i === index
-                              ? {
-                                  ...s,
-                                  options: [
-                                    ...(s.options ?? []).filter((o) => o.id !== d.id),
-                                    { id: d.id, value: nativeEvent.event },
-                                  ],
-                                }
-                              : s,
-                          ),
-                        )
+                        replaceSeat(index, {
+                          ...seat,
+                          options: [
+                            ...(seat.options ?? []).filter((o) => o.id !== d.id),
+                            { id: d.id, value: nativeEvent.event },
+                          ],
+                        })
                       }
                     >
                       <Pressable
@@ -144,9 +138,9 @@ export function MobileRewriteCouncil({
                       model,
                       source: custom ? gt("Custom prompt") : gt("Council prompt"),
                     })}
-                    accessibilityState={{ expanded: openEntry === key, disabled: councilDisabled }}
+                    accessibilityState={{ expanded, disabled: councilDisabled }}
                     disabled={councilDisabled}
-                    onPress={() => setOpenEntry(openEntry === key ? null : key)}
+                    onPress={() => setOpenEntry(expanded ? null : key)}
                     className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
                   >
                     <Text className={custom ? "font-medium text-primary-text" : "text-foreground"}>
@@ -166,8 +160,8 @@ export function MobileRewriteCouncil({
                   }}
                 />
               </View>
-              {supportsPrompts && (openEntry === key || custom) ? (
-                <View className={openEntry === key ? "rounded-xl border border-border" : "hidden"}>
+              {supportsPrompts && (expanded || custom) ? (
+                <View className={expanded ? "rounded-xl border border-border" : "hidden"}>
                   <MobileRewritePromptOptions
                     label={gt("Prompt source")}
                     defaultLabel={gt("Council prompt")}
@@ -175,11 +169,7 @@ export function MobileRewriteCouncil({
                     fallback={councilPrompt}
                     previewInherited
                     disabled={councilDisabled}
-                    onChange={(prompt) =>
-                      saveCouncil(
-                        council.map((member, i) => (i === index ? { ...member, prompt } : member)),
-                      )
-                    }
+                    onChange={(prompt) => replaceSeat(index, { ...seat, prompt })}
                   />
                 </View>
               ) : null}
@@ -219,24 +209,25 @@ function CouncilMenu({ disabled, ...props }: ComponentProps<typeof Menu> & { dis
   return disabled ? props.children : <Menu {...props} />;
 }
 
+type MobileRewritePromptControl = {
+  prompt: RewritePromptSettings;
+  fallback: string;
+  disabled: boolean;
+  onChange: (prompt: RewritePromptSettings) => void;
+};
+
 function MobileRewritePromptOptions({
   label,
   defaultLabel,
-  prompt,
-  fallback,
   previewInherited = false,
-  disabled,
-  onChange,
-}: {
+  ...control
+}: MobileRewritePromptControl & {
   label: string;
   defaultLabel: string;
-  prompt: RewritePromptSettings;
-  fallback: string;
   previewInherited?: boolean;
-  disabled: boolean;
-  onChange: (prompt: RewritePromptSettings) => void;
 }) {
   const gt = useGT();
+  const { prompt, fallback, disabled, onChange } = control;
   const customLabel = gt("Custom");
   const value = prompt.mode === "default" ? defaultLabel : customLabel;
   const trigger = (
@@ -271,12 +262,7 @@ function MobileRewritePromptOptions({
         {trigger}
       </CouncilMenu>
       {prompt.mode === "custom" ? (
-        <MobileRewritePromptEditor
-          value={prompt.customInstructions}
-          fallback={fallback}
-          disabled={disabled}
-          onSave={(customInstructions) => onChange({ mode: "custom", customInstructions })}
-        />
+        <MobileRewritePromptEditor {...control} />
       ) : previewInherited ? (
         <ScrollView className="max-h-32 px-3" nestedScrollEnabled>
           <Text selectable className="pb-3 text-sm text-foreground-muted">
@@ -289,17 +275,13 @@ function MobileRewritePromptOptions({
 }
 
 function MobileRewritePromptEditor({
-  value,
+  prompt,
   fallback,
   disabled,
-  onSave,
-}: {
-  value: string;
-  fallback: string;
-  disabled: boolean;
-  onSave: (text: string) => void;
-}) {
+  onChange,
+}: MobileRewritePromptControl) {
   const gt = useGT();
+  const value = prompt.customInstructions;
   const [draft, setDraft] = useState<string | null>(null);
   const text = (draft ?? value).trim();
   const dirty = text !== value.trim();
@@ -336,7 +318,7 @@ function MobileRewritePromptEditor({
           label={gt("Save prompt")}
           size="compact"
           disabled={disabled || text.length === 0 || !dirty}
-          onPress={() => onSave(text)}
+          onPress={() => onChange({ mode: "custom", customInstructions: text })}
         />
       </View>
     </View>
