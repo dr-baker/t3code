@@ -762,6 +762,31 @@ export function resolveAssistantMessageCopyState({
   };
 }
 
+export function resolveTimelineFinalResponseId(rows: ReadonlyArray<MessagesTimelineRow>) {
+  const deferredMetadataIds = new Set<MessageId>();
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row?.kind === "assistant-meta") {
+      deferredMetadataIds.add(row.message.id);
+      continue;
+    }
+    if (row?.kind !== "message" || row.message.role !== "assistant") continue;
+    if (row.suppressEmptyResponse && !row.message.text.trim() && !row.message.attachments?.length)
+      continue;
+    const item = row.projectedItem?.item;
+    const phase = item?.type === "assistant_message" ? item.phase : undefined;
+    if (
+      phase === "final_answer" ||
+      (phase === undefined &&
+        !row.assistantCopyStreaming &&
+        (row.showAssistantMeta || deferredMetadataIds.has(row.message.id)))
+    ) {
+      return row.id;
+    }
+  }
+  return null;
+}
+
 function deriveTerminalAssistantMessageIds(timelineEntries: ReadonlyArray<TimelineEntry>) {
   const lastAssistantMessageIdByResponseKey = new Map<string, string>();
   let nullTurnResponseIndex = 0;

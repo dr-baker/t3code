@@ -67,6 +67,7 @@ export function FloatingWorkingControl(props: {
   readonly browserPreview: { readonly count: number; readonly onPress: () => void } | null;
   readonly showScrollToEnd: boolean;
   readonly onScrollToEnd: () => void;
+  readonly onScrollToFinalResponse: (() => void) | null;
   readonly agents: SubagentPillSegment | null;
   readonly onOpenAgents: () => void;
   readonly queuedCount: number;
@@ -95,8 +96,23 @@ export function FloatingWorkingControl(props: {
   const [previewWidth, setPreviewWidth] = useState(0);
   const agents = props.agents;
   const hasAgents = agents !== null;
-  // Only reserve the scroll button's slot while it is visible.
-  const reservedWidth = props.showScrollToEnd ? CONTROL_HEIGHT + 32 : 16;
+  const hasScrollArrows = props.showScrollToEnd || props.onScrollToFinalResponse !== null;
+  const arrows = [
+    ...(props.onScrollToFinalResponse
+      ? [{ direction: "up" as const, onPress: props.onScrollToFinalResponse }]
+      : []),
+    ...(props.showScrollToEnd || !hasScrollArrows
+      ? [
+          {
+            direction: "down" as const,
+            onPress: props.showScrollToEnd ? props.onScrollToEnd : null,
+          },
+        ]
+      : []),
+  ];
+  const reservedWidth =
+    (hasScrollArrows ? CONTROL_HEIGHT + 32 : 16) +
+    (arrows.length > 1 ? CONTROL_HEIGHT + CONTROL_ROW_GAP : 0);
   const availableLabelWidth = Math.max(
     0,
     Math.min(overlayWidth, windowWidth) -
@@ -110,12 +126,12 @@ export function FloatingWorkingControl(props: {
     0,
     availableLabelWidth - (extensionStatus === null ? 0 : extensionWidth),
   );
-  const separationProgress = useSharedValue(props.showScrollToEnd ? 1 : 0);
+  const separationProgress = useSharedValue(hasScrollArrows ? 1 : 0);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the Reanimated separation value when scroll-to-end visibility changes
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the Reanimated separation value when the scroll controls appear or disappear
   useEffect(() => {
-    separationProgress.set(withTiming(props.showScrollToEnd ? 1 : 0, CONTROL_TIMING));
-  }, [props.showScrollToEnd, separationProgress]);
+    separationProgress.set(withTiming(hasScrollArrows ? 1 : 0, CONTROL_TIMING));
+  }, [hasScrollArrows, separationProgress]);
 
   const lift = props.lift;
   const liftStyle = useAnimatedStyle(() => ({
@@ -156,7 +172,7 @@ export function FloatingWorkingControl(props: {
     width: capsuleWidth.value ?? 0,
   }));
 
-  if (!hasCapsule && !props.showScrollToEnd) {
+  if (!hasCapsule && !hasScrollArrows) {
     return null;
   }
 
@@ -324,20 +340,23 @@ export function FloatingWorkingControl(props: {
             {capsuleContent}
           </AnimatedGlassView>
 
-          <AnimatedGlassView
-            colorScheme={props.colorScheme}
-            glassEffectStyle={{ style: props.showScrollToEnd ? "regular" : "none", animate: true }}
-            isInteractive
-            pointerEvents={props.showScrollToEnd ? "auto" : "none"}
-            accessibilityElementsHidden={!props.showScrollToEnd}
-            importantForAccessibility={props.showScrollToEnd ? "auto" : "no-hide-descendants"}
-            className="h-11 w-11 items-center justify-center overflow-hidden rounded-full"
-            style={arrowTransformStyle}
-          >
-            <Animated.View style={arrowContentStyle}>
-              <ScrollToEndButton disabled={!props.showScrollToEnd} onPress={props.onScrollToEnd} />
-            </Animated.View>
-          </AnimatedGlassView>
+          {arrows.map(({ direction, onPress }) => (
+            <AnimatedGlassView
+              key={direction}
+              colorScheme={props.colorScheme}
+              glassEffectStyle={{ style: onPress ? "regular" : "none", animate: true }}
+              isInteractive
+              pointerEvents={onPress ? "auto" : "none"}
+              accessibilityElementsHidden={!onPress}
+              importantForAccessibility={onPress ? "auto" : "no-hide-descendants"}
+              className="h-11 w-11 items-center justify-center overflow-hidden rounded-full"
+              style={arrowTransformStyle}
+            >
+              <Animated.View style={arrowContentStyle}>
+                <ScrollArrow direction={direction} onPress={onPress} glass />
+              </Animated.View>
+            </AnimatedGlassView>
+          ))}
         </UniwindGlassContainer>
       ) : hasCapsule ? (
         <View pointerEvents="box-none" className="flex-row items-center gap-4">
@@ -349,39 +368,36 @@ export function FloatingWorkingControl(props: {
             {capsuleContent}
           </Animated.View>
 
-          <Animated.View
-            pointerEvents={props.showScrollToEnd ? "auto" : "none"}
-            accessibilityElementsHidden={!props.showScrollToEnd}
-            importantForAccessibility={props.showScrollToEnd ? "auto" : "no-hide-descendants"}
-            style={[arrowTransformStyle, arrowContentStyle]}
-          >
-            <ControlPill
-              accessibilityLabel={gt("Scroll to end")}
-              activateOnPressIn
-              className="h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
-              disabled={!props.showScrollToEnd}
-              icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
-              onPress={props.onScrollToEnd}
-            />
-          </Animated.View>
+          {arrows.map(({ direction, onPress }) => (
+            <Animated.View
+              key={direction}
+              pointerEvents={onPress ? "auto" : "none"}
+              accessibilityElementsHidden={!onPress}
+              importantForAccessibility={onPress ? "auto" : "no-hide-descendants"}
+              style={[arrowTransformStyle, arrowContentStyle]}
+            >
+              <ScrollArrow direction={direction} onPress={onPress} glass={false} />
+            </Animated.View>
+          ))}
         </View>
-      ) : NATIVE_LIQUID_GLASS_SUPPORTED ? (
-        <UniwindGlassView
-          colorScheme={props.colorScheme}
-          glassEffectStyle="regular"
-          isInteractive
-          className="h-11 w-11 items-center justify-center overflow-hidden rounded-full"
-        >
-          <ScrollToEndButton onPress={props.onScrollToEnd} />
-        </UniwindGlassView>
       ) : (
-        <ControlPill
-          accessibilityLabel={gt("Scroll to end")}
-          activateOnPressIn
-          className="h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
-          icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
-          onPress={props.onScrollToEnd}
-        />
+        <View pointerEvents="box-none" className="flex-row items-center gap-4">
+          {arrows.map(({ direction, onPress }) =>
+            NATIVE_LIQUID_GLASS_SUPPORTED ? (
+              <UniwindGlassView
+                key={direction}
+                colorScheme={props.colorScheme}
+                glassEffectStyle="regular"
+                isInteractive
+                className="h-11 w-11 items-center justify-center overflow-hidden rounded-full"
+              >
+                <ScrollArrow direction={direction} onPress={onPress} glass />
+              </UniwindGlassView>
+            ) : (
+              <ScrollArrow key={direction} direction={direction} onPress={onPress} glass={false} />
+            ),
+          )}
+        </View>
       )}
     </Animated.View>
   );
@@ -551,16 +567,30 @@ function StatusLabelRow(props: {
   );
 }
 
-function ScrollToEndButton(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
+function ScrollArrow(props: {
+  readonly direction: "up" | "down";
+  readonly onPress: (() => void) | null;
+  readonly glass: boolean;
+}) {
   const gt = useGT();
   return (
     <ControlPill
-      accessibilityLabel={gt("Scroll to end")}
+      accessibilityLabel={
+        props.direction === "up" ? gt("Scroll to final response") : gt("Scroll to end")
+      }
       activateOnPressIn
-      className="h-11 w-11 bg-transparent"
-      disabled={props.disabled}
-      icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
-      onPress={props.onPress}
+      className={
+        props.glass
+          ? "h-11 w-11 bg-transparent"
+          : "h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
+      }
+      disabled={props.onPress === null}
+      icon={
+        props.direction === "up"
+          ? { ios: "chevron.up", android: "keyboard_arrow_up" }
+          : { ios: "chevron.down", android: "keyboard_arrow_down" }
+      }
+      onPress={props.onPress ?? undefined}
     />
   );
 }

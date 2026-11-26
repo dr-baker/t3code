@@ -4762,6 +4762,7 @@
   "033b171a794d21df": "{count, plural, one {Abrir fila, {count} mensagem} other {Abrir fila, {count} mensagens}}",
   "8b860386e64fd37e": "Abre as mensagens da fila para enviar agora, editar ou remover",
   "9d95dabc4cf982ea": "{count, plural, one {{count} na fila} other {{count} na fila}}",
+  "b9a1466cee5e7801": "Ir para a resposta final",
   "9073907c0a93baa1": "Rolar até o fim",
   "dc16ff92956147aa": "Aguardando aprovação do dispositivo",
   "aabd9632196ee7e5": "Reconectando…",

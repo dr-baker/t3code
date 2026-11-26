@@ -627,6 +627,48 @@ describe("MessagesTimeline messages", () => {
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(atEnd));
   });
 
+  it("jumps from the bottom to the latest final response and hides the up arrow there", async () => {
+    setup();
+    const props = baseProps();
+    const answer = "Latest final response";
+    const entries = [
+      message("Earlier question", {}, "earlier-question"),
+      message("Earlier answer", { role: "assistant" }, "earlier-answer"),
+      message("Latest question", {}, "latest-question"),
+      message(
+        `${answer}\n\n${Array.from({ length: 80 }, () => "A paragraph of the answer.").join("\n\n")}`,
+        { role: "assistant" },
+        "latest-answer",
+      ),
+    ];
+    const releaseFollow = vi.fn();
+    await using screen = await renderTimeline(entries, {
+      ...props,
+      scrollControls: { bottom: 0, summary: null, onScrollToEnd: null },
+      onViewportAttach: (viewport) =>
+        viewport.subscribe((navigation) => {
+          if (navigation.source === "command" && navigation.releasesFollow) releaseFollow();
+        }),
+    });
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const up = screen.getByRole("button", { name: "Scroll to final response" });
+    await expect.element(up).toBeVisible();
+    await up.click();
+    await vi.waitFor(() => {
+      const answerTop = screen
+        .getByText(answer, { exact: true })
+        .element()
+        .getBoundingClientRect().top;
+      const viewportTop = viewport.getBoundingClientRect().top;
+      expect(answerTop - viewportTop).toBeGreaterThanOrEqual(0);
+      expect(answerTop - viewportTop).toBeLessThan(64);
+    });
+    await expect.element(up).not.toBeInTheDocument();
+    expect(releaseFollow).toHaveBeenCalledOnce();
+    viewport.scrollTop = 0;
+    await expect.element(up).not.toBeInTheDocument();
+  });
+
   it("disables the minimap's next turn button at the bottom of the thread", async () => {
     setup();
     const props = baseProps();

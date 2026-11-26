@@ -211,7 +211,11 @@ import {
   type ThreadComposerProps,
 } from "./ThreadComposer";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
-import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
+import {
+  ThreadFeed,
+  type ThreadFeedFinalResponseTarget,
+  type ThreadFeedHistoryControls,
+} from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
@@ -550,6 +554,17 @@ function ThreadDetailBody(
   };
   const [anchorMessageId, setAnchorMessageId] = useState<MessageId | null>(null);
   const [isAtEnd, setIsAtEnd] = useState(true);
+  const [finalResponseTarget, setFinalResponseTarget] =
+    useState<ThreadFeedFinalResponseTarget | null>(null);
+  const reportFinalResponseTarget = (target: ThreadFeedFinalResponseTarget | null) => {
+    setFinalResponseTarget((current) =>
+      current?.threadKey === target?.threadKey &&
+      current?.key === target?.key &&
+      current?.viewOffset === target?.viewOffset
+        ? current
+        : target,
+    );
+  };
   const [sendingWithKeyboard, setSendingWithKeyboard] = useState(false);
   if (sendingWithKeyboard && !isKeyboardVisible) setSendingWithKeyboard(false);
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
@@ -1461,7 +1476,20 @@ function ThreadDetailBody(
     });
   };
 
-  const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
+  const showScrollControls = !props.draftMode && contentPresentationKind === "ready";
+  const showScrollToEndButton = showScrollControls && !isAtEnd;
+  const scrollToFinalResponse =
+    showScrollControls && finalResponseTarget?.threadKey === selectedThreadKey
+      ? () => {
+          void Haptics.selectionAsync();
+          void listRef.current?.scrollToKey({
+            key: finalResponseTarget.key,
+            animated: !reduceMotion,
+            viewOffset: finalResponseTarget.viewOffset,
+            viewPosition: 0,
+          });
+        }
+      : null;
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
 
@@ -1584,6 +1612,7 @@ function ThreadDetailBody(
                   usesAutomaticContentInsets={props.usesAutomaticContentInsets}
                   onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
                   onIsAtEndChange={setIsAtEnd}
+                  onFinalResponseTargetChange={reportFinalResponseTarget}
                   skills={selectedProviderSkills}
                   onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
                   onUseArtifactTemplate={handleUseArtifactTemplate}
@@ -1685,6 +1714,7 @@ function ThreadDetailBody(
                     }
                     showScrollToEnd={showScrollToEndButton}
                     onScrollToEnd={handleScrollToEnd}
+                    onScrollToFinalResponse={scrollToFinalResponse}
                     agents={agentsSegment}
                     onOpenAgents={() => {
                       Keyboard.dismiss();

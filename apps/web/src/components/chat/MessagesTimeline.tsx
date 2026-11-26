@@ -42,7 +42,10 @@ const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds
 
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
-import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
+import {
+  isChatListRowAboveViewport,
+  resolveChatListAnchoredEndSpace,
+} from "@t3tools/shared/chatList";
 import {
   extractWatchWakeReasonFromSummary,
   parseQuietWatchCheckIn,
@@ -98,6 +101,7 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   resolveTimelineIsAtEnd,
+  resolveTimelineFinalResponseId,
   resolveTimelineMinimapHasPersistentGutter,
   resolveTimelineMinimapCurrentIndex,
   isTimelineMinimapTurnVisible,
@@ -119,6 +123,7 @@ import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import type { OrchestrationV2Run } from "@t3tools/contracts";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
+import { TimelineScrollButtons } from "./TimelineOverlays";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
@@ -272,6 +277,9 @@ interface MessagesTimelineProps {
   footer?: ReactNode;
 
   listRef: React.RefObject<LegendListRef | null>;
+  scrollControls?:
+    | Omit<React.ComponentProps<typeof TimelineScrollButtons>, "onScrollToFinalResponse">
+    | undefined;
   timelineEntries: ReadonlyArray<TimelineEntry>;
   latestRun: TimelineLatestRun | null;
   /** The run the screen reader announcer follows; see announcedRun. */
@@ -394,6 +402,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   awaitingUser = null,
   awaitingRequestId = null,
   listRef,
+  scrollControls,
   timelineEntries,
   findOpen = false,
   findExpanded = false,
@@ -1147,8 +1156,40 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
 
+  const finalResponseRowId = scrollControls ? resolveTimelineFinalResponseId(rows) : null;
+  const finalResponsePositionKey =
+    finalResponseRowId === null ? null : JSON.stringify([listIdentityKey, finalResponseRowId]);
+  const [passedFinalResponse, setPassedFinalResponse] = useState<string | null>(null);
+  const reportFinalResponsePosition = () => {
+    const list = listRef.current;
+    setPassedFinalResponse(
+      finalResponseRowId !== null &&
+        !restoringThreadPosition &&
+        list?.getState().data === rows &&
+        isChatListRowAboveViewport(list, finalResponseRowId)
+        ? finalResponsePositionKey
+        : null,
+    );
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the virtual list after response rows or restored positions change
+  useLayoutEffect(() => {
+    reportFinalResponsePosition();
+  }, [reportFinalResponsePosition]);
+
+  const scrollToFinalResponse = () => {
+    const list = listRef.current;
+    if (!list || finalResponseRowId === null) return;
+    navigateTimeline();
+    void list.scrollToKey({
+      key: finalResponseRowId,
+      viewPosition: 0,
+      viewOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+      animated: !prefersReducedMotion,
+    });
+  };
   const handleScroll = () => {
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
+    reportFinalResponsePosition();
     const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
     if (isAtEnd !== undefined && !citationPositioning) {
       onIsAtEndChange(isAtEnd);
@@ -1612,6 +1653,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
+            {scrollControls ? (
+              <TimelineScrollButtons
+                {...scrollControls}
+                onScrollToFinalResponse={
+                  !restoringThreadPosition &&
+                  finalResponseRowId !== null &&
+                  passedFinalResponse === finalResponsePositionKey
+                    ? scrollToFinalResponse
+                    : null
+                }
+              />
+            ) : null}
             <TimelineMinimap
               items={minimapItems}
               hasPersistentGutter={minimapHasPersistentGutter}

@@ -4768,6 +4768,7 @@
   "033b171a794d21df": "{count, plural, one {Warteschlange öffnen, {count} Nachricht} other {Warteschlange öffnen, {count} Nachrichten}}",
   "8b860386e64fd37e": "Öffnet eingereihte Nachrichten, um sie jetzt zu senden, zu bearbeiten oder zu entfernen",
   "9d95dabc4cf982ea": "{count, plural, one {{count} eingereiht} other {{count} eingereiht}}",
+  "b9a1466cee5e7801": "Zur finalen Antwort scrollen",
   "9073907c0a93baa1": "Zum Ende scrollen",
   "dc16ff92956147aa": "Warte auf Gerätegenehmigung",
   "aabd9632196ee7e5": "Verbinde neu…",

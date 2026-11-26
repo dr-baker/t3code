@@ -1,5 +1,5 @@
-import { T } from "gt-react";
-import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { ChevronDownIcon, ChevronUpIcon, PaperclipIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
 
@@ -20,37 +20,60 @@ export function WorkspaceFileDropOverlay() {
   );
 }
 
-/**
- * Sits `bottom` pixels up, clear of the composer and its attached banners. The summary names
- * what waits at the end of the timeline, which is out of view while it shows.
- */
-export function ScrollToEndButton(props: {
+export function TimelineScrollButtons({
+  bottom,
+  summary,
+  onScrollToEnd,
+  onScrollToFinalResponse,
+  onControlsMount,
+}: {
   readonly bottom: number;
   readonly summary: string | null;
-  readonly onScrollToEnd: () => void;
+  readonly onScrollToEnd: (() => void) | null;
+  readonly onScrollToFinalResponse: (() => void) | null;
+  readonly onControlsMount?: (element: HTMLDivElement | null) => void;
 }) {
+  const gt = useGT();
+  if (!onScrollToEnd && !onScrollToFinalResponse) return null;
   return (
     <div
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
-      style={{ bottom: props.bottom }}
+      style={{ bottom: bottom }}
     >
-      <Button
-        data-scroll-to-end="true"
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={props.onScrollToEnd}
-        className="pointer-events-auto"
-        size="xs"
-        variant="glass"
-      >
-        <ChevronDownIcon className="size-3.5" />
-        <T>Scroll to end</T>
-        {props.summary === null ? null : (
-          <span className="text-muted-foreground">
-            <span aria-hidden>· </span>
-            {props.summary}
-          </span>
-        )}
-      </Button>
+      <div ref={onControlsMount} className="flex items-center gap-1.5">
+        {onScrollToFinalResponse ? (
+          <Button
+            aria-label={gt("Scroll to final response")}
+            title={gt("Scroll to final response")}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={onScrollToFinalResponse}
+            className="pointer-events-auto"
+            size="icon-xs"
+            variant="glass"
+          >
+            <ChevronUpIcon className="size-3.5" />
+          </Button>
+        ) : null}
+        {onScrollToEnd ? (
+          <Button
+            data-scroll-to-end="true"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={onScrollToEnd}
+            className="pointer-events-auto"
+            size="xs"
+            variant="glass"
+          >
+            <ChevronDownIcon className="size-3.5" />
+            <T>Scroll to end</T>
+            {summary === null ? null : (
+              <span className="text-muted-foreground">
+                <span aria-hidden>· </span>
+                {summary}
+              </span>
+            )}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }
