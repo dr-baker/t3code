@@ -57,6 +57,13 @@ public final class T3NativeControlsModule: Module {
       ViewName("ScrollEdgeBleed")
     }
 
+    View(T3ThreadNavigationVisibilityView.self) {
+      ViewName("ThreadNavigationVisibility")
+      Prop("controlsHidden") { (view: T3ThreadNavigationVisibilityView, hidden: Bool) in
+        view.setControlsHidden(hidden)
+      }
+    }
+
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
 
     AsyncFunction("dpopKeyMatches") { (privateKey: Data, publicKey: Data) in

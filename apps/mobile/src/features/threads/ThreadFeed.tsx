@@ -164,6 +164,7 @@ import {
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type ScrollViewProps,
   Pressable,
   StyleSheet,
   type ColorValue,
@@ -423,6 +424,16 @@ export interface ThreadFeedProps {
   readonly layoutVariant?: LayoutVariant;
   readonly usesAutomaticContentInsets?: boolean;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
+  readonly userScrollHandlers?:
+    | Pick<
+        ScrollViewProps,
+        | "onScroll"
+        | "onScrollBeginDrag"
+        | "onScrollEndDrag"
+        | "onMomentumScrollBegin"
+        | "onMomentumScrollEnd"
+      >
+    | undefined;
   readonly onIsAtEndChange?: (isAtEnd: boolean) => void;
   readonly maintainScrollAtEndThreshold?: number | undefined;
   readonly onFinalResponseTargetChange?: (target: ThreadFeedFinalResponseTarget | null) => void;
@@ -4229,6 +4240,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
   const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!settling) props.userScrollHandlers?.onScroll?.(event);
     reportHeaderMaterialVisibility(
       event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
     );
@@ -4741,6 +4753,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             }}
             onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
+            {...(!settling ? props.userScrollHandlers : undefined)}
             onScroll={handleScroll}
             scrollEventThrottle={16}
             ListHeaderComponent={

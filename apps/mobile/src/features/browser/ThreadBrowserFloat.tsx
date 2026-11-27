@@ -23,6 +23,7 @@ export function ThreadBrowserFloat(props: {
   readonly threadId: ThreadId;
   readonly tabs: ReadonlyArray<PreviewSessionSnapshot>;
   readonly loaded: boolean;
+  readonly hidden?: boolean;
   readonly top: number;
   readonly onOpen: (tabId: string) => void;
 }) {
@@ -68,6 +69,7 @@ export function ThreadBrowserFloat(props: {
       threadId={props.threadId}
       tab={tab}
       live={foreground}
+      hidden={props.hidden}
       top={props.top}
       onOpen={open}
       onClose={close}
@@ -80,6 +82,7 @@ function FloatingBrowserPlayer(props: {
   readonly threadId: ThreadId;
   readonly tab: PreviewSessionSnapshot;
   readonly live: boolean;
+  readonly hidden: boolean | undefined;
   readonly top: number;
   readonly onOpen: () => void;
   readonly onClose: () => void;
@@ -95,49 +98,57 @@ function FloatingBrowserPlayer(props: {
   const height = Math.round(width / aspect);
   const background = themeVariables["--color-sheet-solid"];
   return (
-    <Animated.View
-      entering={PLAYER_ENTERING}
-      exiting={PLAYER_EXITING}
-      className="absolute right-3 z-30 overflow-hidden rounded-2xl border border-border shadow-md shadow-black/20"
-      style={{ top: props.top, width, height, backgroundColor: background }}
+    <View
+      collapsable={false}
+      pointerEvents={props.hidden ? "none" : "box-none"}
+      accessibilityElementsHidden={props.hidden}
+      className="absolute right-3 z-30"
+      style={{ top: props.top, width, height, opacity: props.hidden ? 0 : 1 }}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt("Open browser, {title}", {
-          title: browserTabTitle(props.tab, resolveMessage),
-        })}
-        accessibilityHint={gt("Opens the browser tab full screen")}
-        onPress={props.onOpen}
-        className="flex-1"
+      <Animated.View
+        entering={PLAYER_ENTERING}
+        exiting={PLAYER_EXITING}
+        className="flex-1 overflow-hidden rounded-2xl border border-border shadow-md shadow-black/20"
+        style={{ backgroundColor: background }}
       >
-        <View pointerEvents="none" className="flex-1">
-          <PreviewStreamWebView
-            environmentId={props.environmentId}
-            threadId={props.threadId}
-            tabId={props.tab.tabId}
-            pdfUri={
-              props.tab.navStatus._tag === "Success"
-                ? previewPdfAssetUrl(props.tab.navStatus.url, httpBaseUrl)
-                : null
-            }
-            interactive={false}
-            background={background}
-            compact
-            paused={!props.live}
-            onViewport={setViewport}
-            onGone={props.onClose}
-          />
-        </View>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt("Close floating preview")}
-        hitSlop={8}
-        onPress={props.onClose}
-        className="absolute right-1.5 top-1.5 size-6 items-center justify-center rounded-full bg-black/55"
-      >
-        <SymbolView name="xmark" size={11} tintColor="#ffffff" type="monochrome" />
-      </Pressable>
-    </Animated.View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Open browser, {title}", {
+            title: browserTabTitle(props.tab, resolveMessage),
+          })}
+          accessibilityHint={gt("Opens the browser tab full screen")}
+          onPress={props.onOpen}
+          className="flex-1"
+        >
+          <View pointerEvents="none" className="flex-1">
+            <PreviewStreamWebView
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              tabId={props.tab.tabId}
+              pdfUri={
+                props.tab.navStatus._tag === "Success"
+                  ? previewPdfAssetUrl(props.tab.navStatus.url, httpBaseUrl)
+                  : null
+              }
+              interactive={false}
+              background={background}
+              compact
+              paused={!props.live}
+              onViewport={setViewport}
+              onGone={props.onClose}
+            />
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Close floating preview")}
+          hitSlop={8}
+          onPress={props.onClose}
+          className="absolute right-1.5 top-1.5 size-6 items-center justify-center rounded-full bg-black/55"
+        >
+          <SymbolView name="xmark" size={11} tintColor="#ffffff" type="monochrome" />
+        </Pressable>
+      </Animated.View>
+    </View>
   );
 }
