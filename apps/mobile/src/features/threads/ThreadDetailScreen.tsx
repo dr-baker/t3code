@@ -16,7 +16,7 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import { useChildThreadInputs, useThreadReportedModelSelection } from "../../state/entities";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import {
   effectiveSnoozed,
   threadWokeAt,
@@ -83,6 +83,7 @@ import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/com
 import * as Haptics from "expo-haptics";
 import {
   useCallback,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -120,6 +121,8 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useBarOverlap } from "../../components/ui/useBarInset";
+import { useAppActive } from "../../lib/appState";
+import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import {
   useWorkspaceContentWidth,
   WorkspaceSettledContentWidthContext,
@@ -152,6 +155,11 @@ import { deviceEnvironment } from "../../state/device";
 import { useEnvironmentQuery } from "../../state/query";
 import { threadDevicePreviews } from "../devices/threadDevicePreviews";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import {
+  ThreadNavigationVisibility,
+  threadNavigationVisibilitySupported,
+} from "./ThreadNavigationVisibility";
+import { useThreadScrollControls } from "./use-thread-scroll-controls";
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { scopedThreadKey } from "../../lib/scopedEntities";
@@ -347,16 +355,35 @@ const ComposerPanels = Platform.OS === "android" ? Animated.ScrollView : Animate
  * Hands the feed the screen width measured for a native column; elsewhere keeps the inherited one.
  * Always the same element, so the feed below is not remounted when the width arrives.
  */
-function ColumnWidth(props: { readonly width: number | null; readonly children: React.ReactNode }) {
+function ThreadFeedLayout(props: {
+  readonly width: number | null;
+  readonly scrollControlsHidden: boolean;
+  readonly children: React.ReactNode;
+}) {
   const inherited = useWorkspaceSettledContentWidth();
+  const inheritedScrollEdgeEffects = use(NativeScrollEdgeEffectsContext);
   return (
     <WorkspaceSettledContentWidthContext value={props.width ?? inherited}>
-      {props.children}
+      <NativeScrollEdgeEffectsContext
+        value={
+          props.scrollControlsHidden
+            ? HIDDEN_THREAD_SCROLL_EDGE_EFFECTS
+            : inheritedScrollEdgeEffects
+        }
+      >
+        {props.children}
+      </NativeScrollEdgeEffectsContext>
     </WorkspaceSettledContentWidthContext>
   );
 }
 const USAGE_LIMITS_PANEL_GAP = 12;
 const FEED_END_GAP = 12;
+const HIDDEN_THREAD_SCROLL_EDGE_EFFECTS = {
+  top: "hidden",
+  bottom: "hidden",
+  left: "hidden",
+  right: "hidden",
+} as const;
 const USAGE_LIMITS_PANEL_MIN_HEIGHT = 44;
 
 const USER_INPUT_TOGGLE_TIMING = {
@@ -437,7 +464,12 @@ function ThreadDetailBody(
   const navigation = useNavigation();
   const openLinkedThread = useOpenLinkedThread();
   const openInspector = useOpenThreadInspector();
-  const { session: voiceInputSession } = useGlobalVoiceInput();
+  const {
+    session: voiceInputSession,
+    ownerKey: voiceOwnerKey,
+    isBusy: voiceInputBusy,
+  } = useGlobalVoiceInput();
+  const composerVoiceActive = voiceOwnerKey === props.composerDraftKey && voiceInputBusy;
   const reportedModelSelection = useThreadReportedModelSelection(props.selectedThreadDetailRef);
   const deviceState = useEnvironmentQuery(
     deviceEnvironment.state({ environmentId: props.environmentId, input: {} }),
@@ -476,6 +508,7 @@ function ThreadDetailBody(
   // Android can lose IME hide callbacks on backgrounding. Quarantine translation on resume unless focused input retained its keyboard.
   const [keyboardStateSuspect, setKeyboardStateSuspect] = useState(false);
   const ownedInputFocusedRef = useRef(false);
+  const [composerFocused, setComposerFocused] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to AppState on Android to mark keyboard state suspect when the app resumes
   useEffect(() => {
     if (Platform.OS !== "android") {
@@ -498,6 +531,7 @@ function ThreadDetailBody(
   }, [isKeyboardVisible, liveKeyboardHeight]);
   const handleOwnedInputFocusChange = (focused: boolean) => {
     ownedInputFocusedRef.current = focused;
+    if (threadNavigationVisibilitySupported) setComposerFocused(focused);
     if (focused) {
       if (deviceType === "duo-folded" || deviceType === "duo-unfolded")
         setComposerOwnsKeyboard(true);
@@ -559,9 +593,11 @@ function ThreadDetailBody(
     useState<ThreadFeedFinalResponseTarget | null>(null);
   const reportFinalResponseTarget = (target: ThreadFeedFinalResponseTarget | null) => {
     setFinalResponseTarget((current) =>
-      current?.threadKey === target?.threadKey &&
-      current?.key === target?.key &&
-      current?.viewOffset === target?.viewOffset
+      current !== null &&
+      target !== null &&
+      current.threadKey === target.threadKey &&
+      current.key === target.key &&
+      current.viewOffset === target.viewOffset
         ? current
         : target,
     );
@@ -1021,6 +1057,7 @@ function ThreadDetailBody(
   const questionInFlow = Platform.OS === "android" && activeUserInputRequestId !== null;
   const composerSlotHidden =
     activeUserInputRequestId !== null || props.creationState?.kind === "failed";
+  if (composerSlotHidden && composerFocused) setComposerFocused(false);
   const pendingMessageEditBlocked =
     queuedRunEditBlockedReason(
       { openQuestionCount: activeUserInputRequestId === null ? 0 : 1 },
@@ -1270,6 +1307,28 @@ function ThreadDetailBody(
   );
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
+  const focused = useIsFocused();
+  const appActive = useAppActive();
+  const scrollControlsAvailable =
+    threadNavigationVisibilitySupported &&
+    deviceType === "phone" &&
+    !isSplitLayout &&
+    props.usesAutomaticContentInsets === true;
+  const { hidden: scrollControlsHidden, handlers: userScrollHandlers } = useThreadScrollControls(
+    scrollControlsAvailable,
+    focused &&
+      appActive &&
+      showContent &&
+      !props.draftMode &&
+      props.contentPresentation.kind === "ready" &&
+      !isKeyboardVisible &&
+      !composerFocused &&
+      !composerVoiceActive &&
+      props.activePendingApproval === null &&
+      props.activePendingUserInput === null &&
+      childThreadInputs.length === 0 &&
+      props.queuedRunEdit === null,
+  );
   const contentMaxWidth =
     Platform.OS === "android"
       ? ANDROID_READING_MAX_WIDTH
@@ -1556,6 +1615,9 @@ function ThreadDetailBody(
 
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
+      {scrollControlsAvailable ? (
+        <ThreadNavigationVisibility hidden={scrollControlsHidden} />
+      ) : null}
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {props.draftMode ? (
         props.draftMode.content(
@@ -1591,7 +1653,7 @@ function ThreadDetailBody(
             )}
           >
             <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
-              <ColumnWidth width={columnWidth}>
+              <ThreadFeedLayout width={columnWidth} scrollControlsHidden={scrollControlsHidden}>
                 <ThreadFeed
                   toolCallVisibility={toolCallVisibility}
                   environmentId={props.environmentId}
@@ -1642,6 +1704,7 @@ function ThreadDetailBody(
                   layoutVariant={layoutVariant}
                   usesAutomaticContentInsets={props.usesAutomaticContentInsets}
                   onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
+                  userScrollHandlers={userScrollHandlers}
                   maintainScrollAtEndThreshold={finalResponseJump === null ? undefined : 0}
                   onIsAtEndChange={reportIsAtEnd}
                   onFinalResponseTargetChange={reportFinalResponseTarget}
@@ -1649,7 +1712,7 @@ function ThreadDetailBody(
                   onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
                   onUseArtifactTemplate={handleUseArtifactTemplate}
                 />
-              </ColumnWidth>
+              </ThreadFeedLayout>
             </WorkspaceMutationIdProvider>
           </RenderErrorBoundary>
         </View>
@@ -1665,6 +1728,7 @@ function ThreadDetailBody(
           tabs={browserTabs.tabs}
           loaded={browserTabs.loaded}
           top={navigationHeaderHeight + 8}
+          hidden={scrollControlsHidden}
           onOpen={openBrowserPreview}
         />
       ) : null}
@@ -1723,7 +1787,13 @@ function ThreadDetailBody(
               {/* No paddingTop here: the overlay's measured height becomes the
                 list's bottom inset, so any padding above the pill/composer
                 pushes the resting content floor up by the same amount. */}
-              <View onLayout={handleComposerOverlayLayout} className="w-full">
+              <View
+                onLayout={handleComposerOverlayLayout}
+                className="w-full"
+                pointerEvents={scrollControlsHidden ? "none" : undefined}
+                accessibilityElementsHidden={scrollControlsHidden}
+                style={scrollControlsHidden ? { opacity: 0 } : undefined}
+              >
                 <View className="w-full self-center" style={{ maxWidth: contentMaxWidth }}>
                   <FloatingWorkingControl
                     colorScheme={isDarkMode ? "dark" : "light"}
