@@ -770,6 +770,8 @@ export function resolveTimelineFinalResponseId(rows: ReadonlyArray<MessagesTimel
       deferredMetadataIds.add(row.message.id);
       continue;
     }
+    if (row?.kind === "rewrite" && row.selected !== undefined) return row.id;
+    if (row?.kind === "proposed-plan" && row.proposedPlan.planMarkdown.trim()) return row.id;
     if (row?.kind !== "message" || row.message.role !== "assistant") continue;
     if (row.suppressEmptyResponse && !row.message.text.trim() && !row.message.attachments?.length)
       continue;
@@ -779,6 +781,7 @@ export function resolveTimelineFinalResponseId(rows: ReadonlyArray<MessagesTimel
       phase === "final_answer" ||
       (phase === undefined &&
         !row.assistantCopyStreaming &&
+        (item === undefined || item.status === "completed") &&
         (row.showAssistantMeta || deferredMetadataIds.has(row.message.id)))
     ) {
       return row.id;

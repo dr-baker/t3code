@@ -85,6 +85,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -565,6 +566,15 @@ function ThreadDetailBody(
         : target,
     );
   };
+  const [finalResponseJump, setFinalResponseJump] = useState<
+    | { readonly kind: "positioning"; readonly target: ThreadFeedFinalResponseTarget }
+    | { readonly kind: "reading" }
+    | null
+  >(null);
+  const reportIsAtEnd = (atEnd: boolean) => {
+    setIsAtEnd(atEnd);
+    if (atEnd) setFinalResponseJump((current) => (current?.kind === "reading" ? null : current));
+  };
   const [sendingWithKeyboard, setSendingWithKeyboard] = useState(false);
   if (sendingWithKeyboard && !isKeyboardVisible) setSendingWithKeyboard(false);
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
@@ -933,7 +943,13 @@ function ThreadDetailBody(
     return null;
   })();
   const showWorkingControl = floatingStatus !== null;
-  const showFloatingStatus =
+  const showScrollControls = !props.draftMode && contentPresentationKind === "ready";
+  const visibleFinalResponseTarget =
+    showScrollControls && finalResponseTarget?.threadKey === selectedThreadKey
+      ? finalResponseTarget
+      : null;
+  const showFloatingControl =
+    visibleFinalResponseTarget !== null ||
     showWorkingControl ||
     queuedCount > 0 ||
     agentsSegment !== null ||
@@ -1101,7 +1117,7 @@ function ThreadDetailBody(
       // An in-flow question shares the room above it with the floating control.
       composerOverlapHeight:
         composerBottomInset +
-        (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
+        (questionInFlow && showFloatingControl ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
     }),
   );
   // A question pads itself clear of the bottom inset, below the card's own height limit.
@@ -1180,7 +1196,7 @@ function ThreadDetailBody(
   const composerPopoverHeight = useSharedValue(0);
   const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
   const reduceMotion = useReducedMotion();
-  const floatingCoverageTarget = showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
+  const floatingCoverageTarget = showFloatingControl ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
   const floatingControlCoverage = useDerivedValue(
     () => withTiming(floatingCoverageTarget, { duration: 180, reduceMotion: ReduceMotion.System }),
     [floatingCoverageTarget],
@@ -1469,27 +1485,42 @@ function ThreadDetailBody(
     });
   };
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list jump after its end-follow threshold has committed
+  useLayoutEffect(() => {
+    if (finalResponseJump?.kind !== "positioning") return;
+    const list = listRef.current;
+    if (!list) return;
+    const target = finalResponseJump.target;
+    void list
+      .scrollToKey({
+        key: target.key,
+        animated: !reduceMotion,
+        viewOffset: target.viewOffset,
+        viewPosition: 0,
+      })
+      .then(() => {
+        if (listRef.current !== list) return;
+        setFinalResponseJump((current) =>
+          current === finalResponseJump ? { kind: "reading" } : current,
+        );
+      });
+  }, [finalResponseJump, reduceMotion]);
+
   const handleScrollToEnd = () => {
     void Haptics.selectionAsync();
+    setFinalResponseJump(null);
     void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false }).catch(() => {
       freeze.set(false);
     });
   };
 
-  const showScrollControls = !props.draftMode && contentPresentationKind === "ready";
   const showScrollToEndButton = showScrollControls && !isAtEnd;
-  const scrollToFinalResponse =
-    showScrollControls && finalResponseTarget?.threadKey === selectedThreadKey
-      ? () => {
-          void Haptics.selectionAsync();
-          void listRef.current?.scrollToKey({
-            key: finalResponseTarget.key,
-            animated: !reduceMotion,
-            viewOffset: finalResponseTarget.viewOffset,
-            viewPosition: 0,
-          });
-        }
-      : null;
+  const scrollToFinalResponse = visibleFinalResponseTarget
+    ? () => {
+        void Haptics.selectionAsync();
+        setFinalResponseJump({ kind: "positioning", target: visibleFinalResponseTarget });
+      }
+    : null;
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
 
@@ -1603,7 +1634,7 @@ function ThreadDetailBody(
                     questionInFlow
                       ? 0
                       : estimatedOverlayHeight +
-                        (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
+                        (showFloatingControl ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
                   }
                   contentMaxWidth={contentMaxWidth}
                   historyControls={props.historyControls}
@@ -1611,7 +1642,8 @@ function ThreadDetailBody(
                   layoutVariant={layoutVariant}
                   usesAutomaticContentInsets={props.usesAutomaticContentInsets}
                   onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
-                  onIsAtEndChange={setIsAtEnd}
+                  maintainScrollAtEndThreshold={finalResponseJump === null ? undefined : 0}
+                  onIsAtEndChange={reportIsAtEnd}
                   onFinalResponseTargetChange={reportFinalResponseTarget}
                   skills={selectedProviderSkills}
                   onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}

@@ -38,6 +38,7 @@ const CONTROL_TIMING = {
   reduceMotion: ReduceMotion.System,
 } as const;
 const CONTROL_ROW_GAP = 14;
+const SCROLL_ARROW_SLOT = 44 + 16;
 const CONTROL_SEPARATION = (CONTROL_ROW_GAP + CONTROL_HEIGHT) / 2;
 const LABEL_ENTERING = FadeIn.duration(160).delay(80).reduceMotion(ReduceMotion.System);
 const LABEL_EXITING = FadeOut.duration(100).reduceMotion(ReduceMotion.System);
@@ -96,23 +97,24 @@ export function FloatingWorkingControl(props: {
   const [previewWidth, setPreviewWidth] = useState(0);
   const agents = props.agents;
   const hasAgents = agents !== null;
-  const hasScrollArrows = props.showScrollToEnd || props.onScrollToFinalResponse !== null;
-  const arrows = [
+  const visibleArrows = [
     ...(props.onScrollToFinalResponse
       ? [{ direction: "up" as const, onPress: props.onScrollToFinalResponse }]
       : []),
-    ...(props.showScrollToEnd || !hasScrollArrows
-      ? [
-          {
-            direction: "down" as const,
-            onPress: props.showScrollToEnd ? props.onScrollToEnd : null,
-          },
-        ]
+    ...(props.showScrollToEnd
+      ? [{ direction: "down" as const, onPress: props.onScrollToEnd }]
       : []),
   ];
-  const reservedWidth =
-    (hasScrollArrows ? CONTROL_HEIGHT + 32 : 16) +
-    (arrows.length > 1 ? CONTROL_HEIGHT + CONTROL_ROW_GAP : 0);
+  const hasScrollArrows = visibleArrows.length > 0;
+  const visibleTrailingDirection = visibleArrows.at(-1)?.direction;
+  const [lastArrowDirection, setLastArrowDirection] = useState<"up" | "down">("down");
+  if (visibleTrailingDirection !== undefined && visibleTrailingDirection !== lastArrowDirection) {
+    setLastArrowDirection(visibleTrailingDirection);
+  }
+  const arrows = hasScrollArrows
+    ? visibleArrows
+    : [{ direction: lastArrowDirection, onPress: null }];
+  const reservedWidth = 16 + visibleArrows.length * SCROLL_ARROW_SLOT;
   const availableLabelWidth = Math.max(
     0,
     Math.min(overlayWidth, windowWidth) -

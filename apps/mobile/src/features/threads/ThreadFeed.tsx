@@ -424,6 +424,7 @@ export interface ThreadFeedProps {
   readonly usesAutomaticContentInsets?: boolean;
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onIsAtEndChange?: (isAtEnd: boolean) => void;
+  readonly maintainScrollAtEndThreshold?: number | undefined;
   readonly onFinalResponseTargetChange?: (target: ThreadFeedFinalResponseTarget | null) => void;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
@@ -4171,6 +4172,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   });
   const finalResponseKey = props.onFinalResponseTargetChange
     ? groupedFeed.findLast((entry) => {
+        if (entry.type === "rewrite") return entry.selected !== undefined;
+        if (entry.type === "activity-group" && entry.activities.length === 1) {
+          const item = entry.activities[0]?.projectedItem.item;
+          return item?.type === "proposed_plan" && item.status === "completed";
+        }
         if (entry.type !== "message" || entry.message.role !== "assistant") return false;
         const { message } = entry;
         if (!message.text.trim() && !message.attachments?.length) return false;
@@ -4180,8 +4186,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           phase === "final_answer" ||
           (phase === undefined &&
             !message.streaming &&
-            message.runId !== unsettledTurnId &&
-            terminalAssistantMessageIds.has(message.id))
+            (item === undefined || item.status === "completed") &&
+            (message.runId === null
+              ? !props.runlessWorkActive
+              : message.runId !== unsettledTurnId && terminalAssistantMessageIds.has(message.id)))
         );
       })?.id
     : undefined;
@@ -4191,6 +4199,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const list = listRef.current;
     props.onFinalResponseTargetChange(
       ready &&
+        !settling &&
+        props.contentPresentation.kind === "ready" &&
         !jumpReady &&
         finalResponseKey !== undefined &&
         list?.getState().data === groupedFeed &&
@@ -4201,7 +4211,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
-    if (!state) return;
+    if (!state) {
+      reportFinalResponsePosition(false);
+      return;
+    }
     if (
       settling &&
       ready &&
@@ -4224,8 +4237,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
   useLayoutEffect(() => {
     const state = listRef.current?.getState();
-    if (!state) return;
     handleMetricsChange();
+    if (!state) return;
     const stops = [
       state.listen("isAtEnd", handleMetricsChange),
       state.listen("isFollowingEnd", handleMetricsChange),
@@ -4678,6 +4691,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             {...(usesNativeAutomaticInsets ? { contentInset: { top: anchorTopInset } } : {})}
             freeze={props.freeze}
             maintainScrollAtEnd={jumpReady ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END}
+            {...(props.maintainScrollAtEndThreshold === undefined
+              ? {}
+              : { maintainScrollAtEndThreshold: props.maintainScrollAtEndThreshold })}
             maintainVisibleContentPosition
             data={groupedFeed}
             extraData={listAppearanceData}
