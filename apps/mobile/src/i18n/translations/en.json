@@ -4770,6 +4770,7 @@
   "033b171a794d21df": "{count, plural, other {Open queue, {count} messages}}",
   "8b860386e64fd37e": "Opens queued messages to send now, edit, or remove",
   "9d95dabc4cf982ea": "{count, plural, other {{count} queued}}",
+  "b9a1466cee5e7801": "Scroll to final response",
   "9073907c0a93baa1": "Scroll to end",
   "dc16ff92956147aa": "Awaiting device approval",
   "aabd9632196ee7e5": "Reconnecting…",

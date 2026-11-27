@@ -85,6 +85,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -211,7 +212,11 @@ import {
   type ThreadComposerProps,
 } from "./ThreadComposer";
 import { ComposerPopoverHost } from "./ComposerPopoverHost";
-import { ThreadFeed, type ThreadFeedHistoryControls } from "./ThreadFeed";
+import {
+  ThreadFeed,
+  type ThreadFeedFinalResponseTarget,
+  type ThreadFeedHistoryControls,
+} from "./ThreadFeed";
 import { WorkspaceMutationIdProvider } from "./WorkspaceMutationIdProvider";
 import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
@@ -550,6 +555,26 @@ function ThreadDetailBody(
   };
   const [anchorMessageId, setAnchorMessageId] = useState<MessageId | null>(null);
   const [isAtEnd, setIsAtEnd] = useState(true);
+  const [finalResponseTarget, setFinalResponseTarget] =
+    useState<ThreadFeedFinalResponseTarget | null>(null);
+  const reportFinalResponseTarget = (target: ThreadFeedFinalResponseTarget | null) => {
+    setFinalResponseTarget((current) =>
+      current?.threadKey === target?.threadKey &&
+      current?.key === target?.key &&
+      current?.viewOffset === target?.viewOffset
+        ? current
+        : target,
+    );
+  };
+  const [finalResponseJump, setFinalResponseJump] = useState<
+    | { readonly kind: "positioning"; readonly target: ThreadFeedFinalResponseTarget }
+    | { readonly kind: "reading" }
+    | null
+  >(null);
+  const reportIsAtEnd = (atEnd: boolean) => {
+    setIsAtEnd(atEnd);
+    if (atEnd) setFinalResponseJump((current) => (current?.kind === "reading" ? null : current));
+  };
   const [sendingWithKeyboard, setSendingWithKeyboard] = useState(false);
   if (sendingWithKeyboard && !isKeyboardVisible) setSendingWithKeyboard(false);
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
@@ -918,7 +943,13 @@ function ThreadDetailBody(
     return null;
   })();
   const showWorkingControl = floatingStatus !== null;
-  const showFloatingStatus =
+  const showScrollControls = !props.draftMode && contentPresentationKind === "ready";
+  const visibleFinalResponseTarget =
+    showScrollControls && finalResponseTarget?.threadKey === selectedThreadKey
+      ? finalResponseTarget
+      : null;
+  const showFloatingControl =
+    visibleFinalResponseTarget !== null ||
     showWorkingControl ||
     queuedCount > 0 ||
     agentsSegment !== null ||
@@ -1086,7 +1117,7 @@ function ThreadDetailBody(
       // An in-flow question shares the room above it with the floating control.
       composerOverlapHeight:
         composerBottomInset +
-        (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
+        (questionInFlow && showFloatingControl ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
     }),
   );
   // A question pads itself clear of the bottom inset, below the card's own height limit.
@@ -1165,7 +1196,7 @@ function ThreadDetailBody(
   const composerPopoverHeight = useSharedValue(0);
   const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
   const reduceMotion = useReducedMotion();
-  const floatingCoverageTarget = showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
+  const floatingCoverageTarget = showFloatingControl ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
   const floatingControlCoverage = useDerivedValue(
     () => withTiming(floatingCoverageTarget, { duration: 180, reduceMotion: ReduceMotion.System }),
     [floatingCoverageTarget],
@@ -1454,14 +1485,42 @@ function ThreadDetailBody(
     });
   };
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the list jump after its end-follow threshold has committed
+  useLayoutEffect(() => {
+    if (finalResponseJump?.kind !== "positioning") return;
+    const list = listRef.current;
+    if (!list) return;
+    const target = finalResponseJump.target;
+    void list
+      .scrollToKey({
+        key: target.key,
+        animated: !reduceMotion,
+        viewOffset: target.viewOffset,
+        viewPosition: 0,
+      })
+      .then(() => {
+        if (listRef.current !== list) return;
+        setFinalResponseJump((current) =>
+          current === finalResponseJump ? { kind: "reading" } : current,
+        );
+      });
+  }, [finalResponseJump, reduceMotion]);
+
   const handleScrollToEnd = () => {
     void Haptics.selectionAsync();
+    setFinalResponseJump(null);
     void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false }).catch(() => {
       freeze.set(false);
     });
   };
 
-  const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
+  const showScrollToEndButton = showScrollControls && !isAtEnd;
+  const scrollToFinalResponse = visibleFinalResponseTarget
+    ? () => {
+        void Haptics.selectionAsync();
+        setFinalResponseJump({ kind: "positioning", target: visibleFinalResponseTarget });
+      }
+    : null;
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
 
@@ -1575,7 +1634,7 @@ function ThreadDetailBody(
                     questionInFlow
                       ? 0
                       : estimatedOverlayHeight +
-                        (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
+                        (showFloatingControl ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
                   }
                   contentMaxWidth={contentMaxWidth}
                   historyControls={props.historyControls}
@@ -1583,7 +1642,9 @@ function ThreadDetailBody(
                   layoutVariant={layoutVariant}
                   usesAutomaticContentInsets={props.usesAutomaticContentInsets}
                   onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
-                  onIsAtEndChange={setIsAtEnd}
+                  maintainScrollAtEndThreshold={finalResponseJump === null ? undefined : 0}
+                  onIsAtEndChange={reportIsAtEnd}
+                  onFinalResponseTargetChange={reportFinalResponseTarget}
                   skills={selectedProviderSkills}
                   onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
                   onUseArtifactTemplate={handleUseArtifactTemplate}
@@ -1685,6 +1746,7 @@ function ThreadDetailBody(
                     }
                     showScrollToEnd={showScrollToEndButton}
                     onScrollToEnd={handleScrollToEnd}
+                    onScrollToFinalResponse={scrollToFinalResponse}
                     agents={agentsSegment}
                     onOpenAgents={() => {
                       Keyboard.dismiss();

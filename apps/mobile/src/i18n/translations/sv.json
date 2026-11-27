@@ -4768,6 +4768,7 @@
   "033b171a794d21df": "{count, plural, one {Öppna kön, {count} meddelande} other {Öppna kön, {count} meddelanden}}",
   "8b860386e64fd37e": "Öppnar köade meddelanden för att skicka nu, redigera eller ta bort",
   "9d95dabc4cf982ea": "{count, plural, one {{count} köad} other {{count} köade}}",
+  "b9a1466cee5e7801": "Rulla till det slutliga svaret",
   "9073907c0a93baa1": "Rulla till slutet",
   "dc16ff92956147aa": "Väntar på godkännande av enheten",
   "aabd9632196ee7e5": "Återansluter…",

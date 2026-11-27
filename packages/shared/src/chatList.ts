@@ -40,3 +40,15 @@ export function resolveChatListAnchoredEndSpace<Item, AnchorId>(
 
   return undefined;
 }
+
+export function isChatListRowAboveViewport(
+  list: {
+    anchorVisibleContent(options: { key: string; hold: false }): { offset: number } | undefined;
+  },
+  key: string,
+  topInset = 0,
+): boolean {
+  const anchor = list.anchorVisibleContent({ key, hold: false });
+  // List and viewport offsets can round to different device pixels.
+  return anchor !== undefined && anchor.offset + topInset > 1;
+}

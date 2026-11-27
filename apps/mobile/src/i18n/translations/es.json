@@ -4761,6 +4761,7 @@
   "033b171a794d21df": "{count, plural, one {Abrir la cola, {count} mensaje} other {Abrir la cola, {count} mensajes}}",
   "8b860386e64fd37e": "Abre los mensajes en cola para enviarlos ahora, editarlos o quitarlos",
   "9d95dabc4cf982ea": "{count, plural, one {{count} en cola} other {{count} en cola}}",
+  "b9a1466cee5e7801": "Ir a la respuesta final",
   "9073907c0a93baa1": "Desplazarse al final",
   "dc16ff92956147aa": "Esperando la aprobación del dispositivo",
   "aabd9632196ee7e5": "Reconectando…",
