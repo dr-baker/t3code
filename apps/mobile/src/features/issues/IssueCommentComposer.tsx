@@ -66,7 +66,9 @@ export function IssueCommentComposer(props: {
   const chrome = useComposerChrome();
   const [focused, setFocused] = useState(false);
   // Animate only while typing, as the thread composer does; a restored draft lands in place.
-  const compactEditor = useCompactComposerEditor(bodyText, draft, Platform.OS === "ios" && focused);
+  const compactEditor = useCompactComposerEditor(bodyText, draft, {
+    animate: Platform.OS === "ios" && focused,
+  });
   const voiceInput = useVoiceInputController({
     ownerKey: props.ownerKey,
     label: props.label,

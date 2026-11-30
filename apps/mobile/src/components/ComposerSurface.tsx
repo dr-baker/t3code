@@ -44,7 +44,12 @@ const EXPANDED_EDITOR_INSET = 14;
 // Room under the expanded editor for the toolbar row.
 const EXPANDED_EDITOR_BOTTOM = 52;
 
-export function useCompactComposerEditor(text: ScaledTextRole, value: string, animate: boolean) {
+export function useCompactComposerEditor(
+  text: ScaledTextRole,
+  value: string,
+  options: { readonly animate: boolean; readonly collapseDraft?: boolean },
+) {
+  const { animate, collapseDraft = false } = options;
   const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
   const [compactWidth, setCompactWidth] = useState(0);
   const contentHeight = contentSize.height;
@@ -61,6 +66,7 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
   // A line that fits the expanded editor may still overflow its compact slot.
   // Compare its measured width too so widening cannot trigger a collapse loop.
   const isExpanded =
+    !collapseDraft &&
     value.length > 0 &&
     (contentHeight > text.lineHeight * 1.5 ||
       (compactWidth > 0 && contentSize.width > compactWidth));
@@ -93,7 +99,7 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       overflow: "hidden",
       // The compact slot is unknown until its first layout, so the editor would draw over the + button.
       opacity: isExpanded || editorWidth.value > 0 ? 1 : 0,
-      height,
+      height: collapseDraft ? minimum : height,
       top: compactBottom * (1 - progress),
       left: compactInsets.left + (EXPANDED_EDITOR_INSET - compactInsets.left) * progress,
       // Snapping the far edge keeps the line from rewrapping while the near edge moves.
@@ -129,7 +135,8 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
     },
     editorProps: {
       singleLineCentered: !isExpanded,
-      scrollEnabled: Platform.OS === "android" || contentHeight >= text.lineHeight * 4,
+      scrollEnabled:
+        Platform.OS === "android" || (!collapseDraft && contentHeight >= text.lineHeight * 4),
       contentInsetVertical: inset,
       onContentSizeChange: (size: { width: number; height: number }) => {
         setContentSize(size);

@@ -1314,7 +1314,11 @@ function ThreadDetailBody(
     deviceType === "phone" &&
     !isSplitLayout &&
     props.usesAutomaticContentInsets === true;
-  const { hidden: scrollControlsHidden, handlers: userScrollHandlers } = useThreadScrollControls(
+  const {
+    hidden: scrollControlsHidden,
+    reveal: revealScrollControls,
+    handlers: userScrollHandlers,
+  } = useThreadScrollControls(
     scrollControlsAvailable,
     focused &&
       appActive &&
@@ -1329,6 +1333,17 @@ function ThreadDetailBody(
       childThreadInputs.length === 0 &&
       props.queuedRunEdit === null,
   );
+  const scrollControlsVisibility = useDerivedValue<number>(() =>
+    withTiming(scrollControlsHidden ? 0 : 1, {
+      duration: scrollControlsHidden ? 160 : 220,
+      easing: Easing.out(Easing.quad),
+      reduceMotion: ReduceMotion.System,
+    }),
+  );
+  const scrollControlsStyle = useAnimatedStyle(() => ({
+    opacity: scrollControlsVisibility.value,
+    transform: [{ translateY: (1 - scrollControlsVisibility.value) * 10 }],
+  }));
   const contentMaxWidth =
     Platform.OS === "android"
       ? ANDROID_READING_MAX_WIDTH
@@ -1605,6 +1620,7 @@ function ThreadDetailBody(
   const handleFeedTouchEnd = () => {
     if (feedTouchStartRef.current) {
       collapseComposer();
+      revealScrollControls();
     }
     feedTouchStartRef.current = null;
   };
@@ -1729,6 +1745,7 @@ function ThreadDetailBody(
           loaded={browserTabs.loaded}
           top={navigationHeaderHeight + 8}
           hidden={scrollControlsHidden}
+          visibility={scrollControlsVisibility}
           onOpen={openBrowserPreview}
         />
       ) : null}
@@ -1787,12 +1804,12 @@ function ThreadDetailBody(
               {/* No paddingTop here: the overlay's measured height becomes the
                 list's bottom inset, so any padding above the pill/composer
                 pushes the resting content floor up by the same amount. */}
-              <View
+              <Animated.View
                 onLayout={handleComposerOverlayLayout}
                 className="w-full"
                 pointerEvents={scrollControlsHidden ? "none" : undefined}
                 accessibilityElementsHidden={scrollControlsHidden}
-                style={scrollControlsHidden ? { opacity: 0 } : undefined}
+                style={scrollControlsStyle}
               >
                 <View className="w-full self-center" style={{ maxWidth: contentMaxWidth }}>
                   <FloatingWorkingControl
@@ -2136,7 +2153,7 @@ function ThreadDetailBody(
                     </>
                   )}
                 </View>
-              </View>
+              </Animated.View>
             </Animated.View>
           </ComposerPopoverHost>
         </KeyboardStickyView>
