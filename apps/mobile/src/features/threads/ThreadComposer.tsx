@@ -78,6 +78,7 @@ import { fileRoutePathSegments } from "../files/filePath";
 import {
   ComposerActionButton,
   ComposerInlineControl,
+  ComposerToolbarButton,
   ComposerToolbarRow,
 } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
@@ -468,12 +469,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
-  // Animate only while typing; a thread switch or restored draft lands in place.
-  const compactEditor = useCompactComposerEditor(
-    bodyText,
-    draftMessage,
-    Platform.OS === "ios" && isFocused,
-  );
+  const compactEditor = useCompactComposerEditor(bodyText, draftMessage, {
+    animate: Platform.OS === "ios",
+    collapseDraft: Platform.OS === "ios" && !isExpanded,
+  });
   const showsCompactDictation = isVoiceInputPresented;
   const isToolbarVisible = isVoiceInputPresented;
   const hasEditingAttachments =
@@ -1030,6 +1029,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
+                {Platform.OS === "ios" && isFocused ? (
+                  <ComposerToolbarButton
+                    accessibilityLabel={gt("Dismiss keyboard")}
+                    icon={{ ios: "keyboard.chevron.compact.down", android: "keyboard_hide" }}
+                    onPress={() => inputRef.current?.blur()}
+                    showChevron={false}
+                  />
+                ) : null}
                 <ComposerDictationStartAction
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}

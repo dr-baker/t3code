@@ -4,10 +4,33 @@ import UIKit
 final class T3ThreadNavigationVisibilityView: ExpoView {
   private weak var hiddenBar: UINavigationBar?
   private var popGestures: [UIGestureRecognizer] = []
+  private var visibilityAnimator: UIViewPropertyAnimator?
 
   func setControlsHidden(_ hidden: Bool) {
-    guard hidden else { restoreBar(); return }
-    guard hiddenBar == nil, window != nil else { return }
+    if hidden, hiddenBar == nil { acquireBar() }
+    guard let bar = hiddenBar else { return }
+    if let animator = visibilityAnimator, animator.state == .active {
+      animator.stopAnimation(false)
+      animator.finishAnimation(at: .current)
+    }
+    let alpha: CGFloat = hidden ? 0 : 1
+    if UIAccessibility.isReduceMotionEnabled {
+      bar.alpha = alpha
+      if !hidden { restoreBar() }
+      return
+    }
+    let animator = UIViewPropertyAnimator(duration: hidden ? 0.16 : 0.22, curve: .easeOut) {
+      bar.alpha = alpha
+    }
+    animator.addCompletion { [weak self] position in
+      if !hidden && position == .end { self?.restoreBar() }
+    }
+    visibilityAnimator = animator
+    animator.startAnimation()
+  }
+
+  private func acquireBar() {
+    guard window != nil else { return }
     var responder = next
     while let current = responder {
       if let controller = current as? UIViewController,
@@ -23,7 +46,6 @@ final class T3ThreadNavigationVisibilityView: ExpoView {
         for gesture in popGestures { gesture.addTarget(self, action: #selector(popStarted(_:))) }
         hiddenBar = bar
         // Hiding the bar through the navigation controller changes the scroll view's safe area.
-        bar.alpha = 0
         return
       }
       responder = current.next
@@ -40,9 +62,13 @@ final class T3ThreadNavigationVisibilityView: ExpoView {
   }
 
   private func restoreBar() {
+    if let animator = visibilityAnimator, animator.state == .active {
+      animator.stopAnimation(true)
+    }
+    visibilityAnimator = nil
     for gesture in popGestures { gesture.removeTarget(self, action: #selector(popStarted(_:))) }
     popGestures.removeAll()
-    if let bar = hiddenBar, bar.alpha == 0 { bar.alpha = 1 }
+    hiddenBar?.alpha = 1
     hiddenBar = nil
   }
 }

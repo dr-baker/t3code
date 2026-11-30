@@ -5,7 +5,13 @@ import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
-import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  ReduceMotion,
+  type DerivedValue,
+  useAnimatedStyle,
+} from "react-native-reanimated";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAppForeground } from "../../lib/appState";
@@ -23,7 +29,8 @@ export function ThreadBrowserFloat(props: {
   readonly threadId: ThreadId;
   readonly tabs: ReadonlyArray<PreviewSessionSnapshot>;
   readonly loaded: boolean;
-  readonly hidden?: boolean;
+  readonly hidden: boolean;
+  readonly visibility: DerivedValue<number>;
   readonly top: number;
   readonly onOpen: (tabId: string) => void;
 }) {
@@ -70,6 +77,7 @@ export function ThreadBrowserFloat(props: {
       tab={tab}
       live={foreground}
       hidden={props.hidden}
+      visibility={props.visibility}
       top={props.top}
       onOpen={open}
       onClose={close}
@@ -82,7 +90,8 @@ function FloatingBrowserPlayer(props: {
   readonly threadId: ThreadId;
   readonly tab: PreviewSessionSnapshot;
   readonly live: boolean;
-  readonly hidden: boolean | undefined;
+  readonly hidden: boolean;
+  readonly visibility: DerivedValue<number>;
   readonly top: number;
   readonly onOpen: () => void;
   readonly onClose: () => void;
@@ -97,13 +106,17 @@ function FloatingBrowserPlayer(props: {
   const width = aspect >= 1 ? PLAYER_LONG_SIDE : Math.round(PLAYER_LONG_SIDE * aspect);
   const height = Math.round(width / aspect);
   const background = themeVariables["--color-sheet-solid"];
+  const visibilityStyle = useAnimatedStyle(() => ({
+    opacity: props.visibility.value,
+    transform: [{ translateY: (props.visibility.value - 1) * 10 }],
+  }));
   return (
-    <View
+    <Animated.View
       collapsable={false}
       pointerEvents={props.hidden ? "none" : "box-none"}
       accessibilityElementsHidden={props.hidden}
       className="absolute right-3 z-30"
-      style={{ top: props.top, width, height, opacity: props.hidden ? 0 : 1 }}
+      style={[{ top: props.top, width, height }, visibilityStyle]}
     >
       <Animated.View
         entering={PLAYER_ENTERING}
@@ -149,6 +162,6 @@ function FloatingBrowserPlayer(props: {
           <SymbolView name="xmark" size={11} tintColor="#ffffff" type="monochrome" />
         </Pressable>
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 }
