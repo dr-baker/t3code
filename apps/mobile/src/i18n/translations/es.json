@@ -5485,11 +5485,9 @@
   "e40e6d4ec89b5365": "Default",
   "82d22b1f501a3339": "{model}, {source}",
   "f2bdf3f608a4244e": "Instrucciones personalizadas",
-  "3de1abd27b60b731": "Instrucciones del consejo",
   "1728816d08843f29": "Quitar a {model} del consejo",
   "9a70044d0faa5945": "Origen de las instrucciones",
   "7703d0d4b0cf358c": "Añadir modelo",
-  "b58f900a5c4250a2": "Instrucciones de reescritura",
   "c9a7c50f6de62fd6": "Integradas",
   "b5702d0b64866b08": "Personalizadas",
   "ecd1c395461594b8": "Instrucciones de reescritura personalizadas",
@@ -5497,5 +5495,9 @@
   "571af0fe347e8d1c": "Selecciona un entorno para configurar su consejo.",
   "64ded830de9b76ba": "Escribe unas instrucciones.",
   "c0ba3f6756b09f30": "Cambios sin guardar",
-  "9121227643da2ae2": "Restaurar el texto predeterminado"
+  "7d1bb76c955dbedb": "Instrucciones compartidas",
+  "2aeca9ed7d7086dd": "Instrucciones integradas",
+  "b8d6fbd171667b7b": "Cargar texto integrado",
+  "7879aa43242d53ca": "Cargar texto compartido",
+  "b9a24a2ced57204c": "Sin guardar"
 }

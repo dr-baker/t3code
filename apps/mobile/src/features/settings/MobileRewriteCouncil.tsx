@@ -11,7 +11,7 @@ import {
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type Dispatch, type SetStateAction } from "react";
 import { getProviderOptionDescriptors, rewriteCouncilSeats } from "@t3tools/shared/model";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -43,7 +43,14 @@ export function MobileRewriteCouncil({
   const [openEntry, setOpenEntry] = useState<string | null>(null);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const supportsPrompts = config?.environment.capabilities.rewritePrompts === true;
-  const councilPrompt = resolveRewritePrompt(prompt);
+  const usesSharedCustom = prompt.mode === "custom" && prompt.customInstructions.trim().length > 0;
+  const loadBuiltIn = gt("Load built-in text");
+  const inheritedPrompt = {
+    text: resolveRewritePrompt(prompt),
+    label: usesSharedCustom ? gt("Shared prompt") : gt("Built-in prompt"),
+    loadLabel: usesSharedCustom ? gt("Load shared text") : loadBuiltIn,
+  };
+  const sharedDraft = useRewritePromptDraft(prompt);
   const saveCouncil = (entries: ReadonlyArray<RewriteCouncilEntry>) =>
     onChange({ rewriteCouncil: supportsPrompts ? { expected: council, entries } : entries });
   const replaceSeat = (index: number, entry: RewriteCouncilEntry) =>
@@ -69,113 +76,26 @@ export function MobileRewriteCouncil({
   return (
     <SettingsSection title={gt("Rewrites")}>
       <View className="gap-2 px-3 py-2">
-        {rewriteCouncilSeats(council).map(({ selection: seat, key, duplicated }, index) => {
-          const option = options.find(
-            (o) => o.selection.instanceId === seat.instanceId && o.selection.model === seat.model,
-          );
-          const descriptors = option?.capabilities
-            ? getProviderOptionDescriptors({ caps: option.capabilities, selections: seat.options })
-            : [];
-          const name = option?.label ?? seat.model;
-          const model = duplicated ? `${name} #${index + 1}` : name;
-          const custom = seat.prompt?.mode === "custom";
-          const expanded = openEntry === key;
-          return (
-            <View key={key} className={index === 0 ? "gap-2" : "gap-2 border-t border-border pt-2"}>
-              <View className="flex-row flex-wrap items-center gap-2">
-                <CouncilMenu
-                  disabled={councilDisabled}
-                  actions={actions}
-                  onPressAction={({ nativeEvent }) => select(nativeEvent.event, index)}
-                >
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={model}
-                    accessibilityState={{ disabled: councilDisabled }}
-                    disabled={councilDisabled}
-                    className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
-                  >
-                    <Text className="text-foreground">{name}</Text>
-                  </Pressable>
-                </CouncilMenu>
-                {descriptors.map((d) =>
-                  d.type === "select" ? (
-                    <CouncilMenu
-                      disabled={councilDisabled}
-                      key={d.id}
-                      actions={d.options
-                        .filter((c) => !d.promptInjectedValues?.includes(c.id))
-                        .map((c) => ({ id: c.id, title: c.label }))}
-                      onPressAction={({ nativeEvent }) =>
-                        !councilDisabled &&
-                        replaceSeat(index, {
-                          ...seat,
-                          options: [
-                            ...(seat.options ?? []).filter((o) => o.id !== d.id),
-                            { id: d.id, value: nativeEvent.event },
-                          ],
-                        })
-                      }
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: councilDisabled }}
-                        disabled={councilDisabled}
-                        className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
-                      >
-                        <Text className="text-foreground">
-                          {d.label} ·{" "}
-                          {d.options.find((o) => o.id === d.currentValue)?.label ?? gt("Default")}
-                        </Text>
-                      </Pressable>
-                    </CouncilMenu>
-                  ) : null,
-                )}
-                {supportsPrompts ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt("{model}, {source}", {
-                      model,
-                      source: custom ? gt("Custom prompt") : gt("Council prompt"),
-                    })}
-                    accessibilityState={{ expanded, disabled: councilDisabled }}
-                    disabled={councilDisabled}
-                    onPress={() => setOpenEntry(expanded ? null : key)}
-                    className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
-                  >
-                    <Text className={custom ? "font-medium text-primary-text" : "text-foreground"}>
-                      {custom ? gt("Custom prompt") : gt("Prompt")}
-                    </Text>
-                  </Pressable>
-                ) : null}
-                <Button
-                  label={gt("Remove")}
-                  accessibilityLabel={gt("Remove {model} from council", { model })}
-                  size="compact"
-                  tone="text"
-                  disabled={councilDisabled}
-                  onPress={() => {
-                    setOpenEntry(null);
-                    saveCouncil(council.filter((_, i) => i !== index));
-                  }}
-                />
-              </View>
-              {supportsPrompts && (expanded || custom) ? (
-                <View className={expanded ? "rounded-xl border border-border" : "hidden"}>
-                  <MobileRewritePromptOptions
-                    label={gt("Prompt source")}
-                    defaultLabel={gt("Council prompt")}
-                    prompt={seat.prompt ?? DEFAULT_REWRITE_PROMPT_SETTINGS}
-                    fallback={councilPrompt}
-                    previewInherited
-                    disabled={councilDisabled}
-                    onChange={(prompt) => replaceSeat(index, { ...seat, prompt })}
-                  />
-                </View>
-              ) : null}
-            </View>
-          );
-        })}
+        {rewriteCouncilSeats(council).map(({ selection: seat, key, duplicated }, index) => (
+          <MobileRewriteCouncilMember
+            key={key}
+            seat={seat}
+            index={index}
+            duplicated={duplicated}
+            options={options}
+            modelActions={actions}
+            inheritedPrompt={supportsPrompts ? inheritedPrompt : null}
+            expanded={openEntry === key}
+            disabled={councilDisabled}
+            onSelect={(key) => select(key, index)}
+            onTogglePrompt={() => setOpenEntry(openEntry === key ? null : key)}
+            onChange={(seat) => replaceSeat(index, seat)}
+            onRemove={() => {
+              setOpenEntry(null);
+              saveCouncil(council.filter((_, i) => i !== index));
+            }}
+          />
+        ))}
         <CouncilMenu
           disabled={councilDisabled}
           actions={actions}
@@ -193,10 +113,12 @@ export function MobileRewriteCouncil({
       </View>
       {supportsPrompts ? (
         <MobileRewritePromptOptions
-          label={gt("Rewrite prompt")}
+          label={inheritedPrompt.label}
           defaultLabel={gt("Built-in")}
           prompt={prompt}
           fallback={DEFAULT_REWRITE_PROMPT}
+          loadLabel={loadBuiltIn}
+          {...sharedDraft}
           disabled={promptDisabled}
           onChange={(rewritePrompt) => onChange({ rewritePrompt })}
         />
@@ -205,13 +127,166 @@ export function MobileRewriteCouncil({
   );
 }
 
+function MobileRewriteCouncilMember({
+  seat,
+  index,
+  duplicated,
+  options,
+  modelActions,
+  inheritedPrompt,
+  expanded,
+  disabled,
+  onSelect,
+  onTogglePrompt,
+  onChange,
+  onRemove,
+}: {
+  seat: RewriteCouncilEntry;
+  index: number;
+  duplicated: boolean;
+  options: ReturnType<typeof buildModelOptions>;
+  modelActions: ComponentProps<typeof Menu>["actions"];
+  inheritedPrompt: { text: string; label: string; loadLabel: string } | null;
+  expanded: boolean;
+  disabled: boolean;
+  onSelect: (key: string) => void;
+  onTogglePrompt: () => void;
+  onChange: (seat: RewriteCouncilEntry) => void;
+  onRemove: () => void;
+}) {
+  const gt = useGT();
+  const option = options.find(
+    (o) => o.selection.instanceId === seat.instanceId && o.selection.model === seat.model,
+  );
+  const descriptors = option?.capabilities
+    ? getProviderOptionDescriptors({ caps: option.capabilities, selections: seat.options })
+    : [];
+  const name = option?.label ?? seat.model;
+  const model = duplicated ? `${name} #${index + 1}` : name;
+  const prompt = seat.prompt ?? DEFAULT_REWRITE_PROMPT_SETTINGS;
+  const custom = prompt.mode === "custom";
+  const draft = useRewritePromptDraft(prompt);
+  const unsaved = !expanded && draft.dirty ? gt("Unsaved") : null;
+  const source = custom ? gt("Custom prompt") : (inheritedPrompt?.label ?? "");
+  return (
+    <View className={index === 0 ? "gap-2" : "gap-2 border-t border-border pt-2"}>
+      <View className="flex-row flex-wrap items-center gap-2">
+        <CouncilMenu
+          disabled={disabled}
+          actions={modelActions}
+          onPressAction={({ nativeEvent }) => onSelect(nativeEvent.event)}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={model}
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
+          >
+            <Text className="text-foreground">{model}</Text>
+          </Pressable>
+        </CouncilMenu>
+        {descriptors.map((d) =>
+          d.type === "select" ? (
+            <CouncilMenu
+              disabled={disabled}
+              key={d.id}
+              actions={d.options
+                .filter((c) => !d.promptInjectedValues?.includes(c.id))
+                .map((c) => ({ id: c.id, title: c.label }))}
+              onPressAction={({ nativeEvent }) =>
+                !disabled &&
+                onChange({
+                  ...seat,
+                  options: [
+                    ...(seat.options ?? []).filter((o) => o.id !== d.id),
+                    { id: d.id, value: nativeEvent.event },
+                  ],
+                })
+              }
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
+              >
+                <Text className="text-foreground">
+                  {d.label} ·{" "}
+                  {d.options.find((o) => o.id === d.currentValue)?.label ?? gt("Default")}
+                </Text>
+              </Pressable>
+            </CouncilMenu>
+          ) : null,
+        )}
+        {inheritedPrompt ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("{model}, {source}", {
+              model,
+              source: unsaved ? `${source}, ${unsaved}` : source,
+            })}
+            accessibilityState={{ expanded, disabled }}
+            disabled={disabled}
+            onPress={onTogglePrompt}
+            className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
+          >
+            <View className="flex-row items-center gap-2">
+              <Text className={custom ? "font-medium text-primary-text" : "text-foreground"}>
+                {unsaved ? gt("Custom") : source}
+              </Text>
+              {unsaved ? <Text className="text-xs text-warning-foreground">{unsaved}</Text> : null}
+            </View>
+          </Pressable>
+        ) : null}
+        <Button
+          label={gt("Remove")}
+          accessibilityLabel={gt("Remove {model} from council", { model })}
+          size="compact"
+          tone="text"
+          disabled={disabled}
+          onPress={onRemove}
+        />
+      </View>
+      {inheritedPrompt && (expanded || custom) ? (
+        <View className={expanded ? "rounded-xl border border-border" : "hidden"}>
+          <MobileRewritePromptOptions
+            label={gt("Prompt source")}
+            defaultLabel={inheritedPrompt.label}
+            prompt={prompt}
+            fallback={inheritedPrompt.text}
+            loadLabel={inheritedPrompt.loadLabel}
+            {...draft}
+            previewInherited
+            disabled={disabled}
+            onChange={(prompt) => onChange({ ...seat, prompt })}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function CouncilMenu({ disabled, ...props }: ComponentProps<typeof Menu> & { disabled: boolean }) {
   return disabled ? props.children : <Menu {...props} />;
+}
+
+function useRewritePromptDraft(prompt: RewritePromptSettings) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const { customInstructions } = prompt;
+  if (draft !== null && (draft === customInstructions || prompt.mode === "default")) setDraft(null);
+  const dirty =
+    prompt.mode === "custom" && draft !== null && draft.trim() !== customInstructions.trim();
+  return { draft, setDraft, dirty };
 }
 
 type MobileRewritePromptControl = {
   prompt: RewritePromptSettings;
   fallback: string;
+  loadLabel: string;
+  draft: string | null;
+  setDraft: Dispatch<SetStateAction<string | null>>;
+  dirty: boolean;
   disabled: boolean;
   onChange: (prompt: RewritePromptSettings) => void;
 };
@@ -277,15 +352,16 @@ function MobileRewritePromptOptions({
 function MobileRewritePromptEditor({
   prompt,
   fallback,
+  loadLabel,
   disabled,
   onChange,
+  draft,
+  setDraft,
+  dirty,
 }: MobileRewritePromptControl) {
   const gt = useGT();
   const value = prompt.customInstructions;
-  const [draft, setDraft] = useState<string | null>(null);
   const text = (draft ?? value).trim();
-  const dirty = text !== value.trim();
-  if (draft === value) setDraft(null);
   return (
     <View className="gap-2 px-3 pb-3">
       <AppTextInput
@@ -307,7 +383,7 @@ function MobileRewritePromptEditor({
       <View className="flex-row flex-wrap justify-end gap-2">
         {text !== fallback ? (
           <Button
-            label={gt("Restore default text")}
+            label={loadLabel}
             tone="text"
             size="compact"
             disabled={disabled}

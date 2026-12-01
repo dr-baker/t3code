@@ -17,7 +17,7 @@ import {
 } from "@t3tools/shared/model";
 import { T, useGT } from "gt-react";
 import { FilePenLineIcon, PlusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import {
   providerInstanceEntriesFor,
@@ -43,6 +43,7 @@ import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 type RewritePromptControl = {
   prompt: RewritePromptSettings;
   fallback: string;
+  loadLabel: string;
   disabled: boolean;
   onSave: (prompt: RewritePromptSettings, onFailed?: () => void) => void;
 };
@@ -74,6 +75,11 @@ export function RewriteCouncilSettings({
   const { rewriteCouncil: council, rewritePrompt } = settings;
   const seats = rewriteCouncilSeats(council);
   const councilPrompt = resolveRewritePrompt(rewritePrompt);
+  const usesSharedCustom =
+    rewritePrompt.mode === "custom" && rewritePrompt.customInstructions.trim().length > 0;
+  const inheritedLabel = usesSharedCustom ? gt("Shared prompt") : gt("Built-in prompt");
+  const loadBuiltIn = gt("Load built-in text");
+  const loadInherited = usesSharedCustom ? gt("Load shared text") : loadBuiltIn;
   const defaultSelection = resolveDefaultProviderModelSelection(
     providers,
     settings.defaultModelSelection,
@@ -86,6 +92,7 @@ export function RewriteCouncilSettings({
   const sharedPrompt: RewritePromptControl = {
     prompt: rewritePrompt,
     fallback: DEFAULT_REWRITE_PROMPT,
+    loadLabel: loadBuiltIn,
     disabled: promptDisabled,
     onSave: (rewritePrompt, onFailed) =>
       update({ rewritePrompt }, onFailed ? { onFailed } : undefined),
@@ -155,6 +162,14 @@ export function RewriteCouncilSettings({
                     )}
                     getModelDisabledReason={disabledReason}
                     triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                    {...(duplicated ? { triggerAriaLabel: model } : {})}
+                    triggerSuffix={
+                      duplicated ? (
+                        <span aria-hidden className="shrink-0 text-muted-foreground">
+                          {`#${index + 1}`}
+                        </span>
+                      ) : null
+                    }
                     onInstanceModelChange={(instance, model) =>
                       replace(index, {
                         ...pickModelSelection(seat, instance, model),
@@ -185,6 +200,8 @@ export function RewriteCouncilSettings({
                         model={model}
                         prompt={seat.prompt ?? DEFAULT_REWRITE_PROMPT_SETTINGS}
                         fallback={councilPrompt}
+                        inheritedLabel={inheritedLabel}
+                        loadLabel={loadInherited}
                         disabled={councilDisabled}
                         onSave={(prompt, onFailed) => replace(index, { ...seat, prompt }, onFailed)}
                       />
@@ -209,11 +226,11 @@ export function RewriteCouncilSettings({
         <SettingsRow
           serverScoped
           settingKeys={["rewritePrompt"]}
-          title={gt("Rewrite prompt")}
+          title={inheritedLabel}
           description={gt("Council members use this by default.")}
           control={
             <RewritePromptModeSelect
-              label={gt("Rewrite prompt")}
+              label={inheritedLabel}
               defaultLabel={gt("Built-in")}
               {...sharedPrompt}
             />
@@ -221,7 +238,7 @@ export function RewriteCouncilSettings({
         >
           {rewritePrompt.mode === "custom" ? (
             <div className="mt-3 max-w-2xl pb-3.5">
-              <RewritePromptEditor key={environmentId} {...sharedPrompt} />
+              <SharedRewritePromptEditor key={environmentId} {...sharedPrompt} />
             </div>
           ) : null}
         </SettingsRow>
@@ -263,10 +280,25 @@ function RewritePromptModeSelect({
   );
 }
 
-function RewritePromptEditor({ prompt, fallback, disabled, onSave }: RewritePromptControl) {
+function SharedRewritePromptEditor(control: RewritePromptControl) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return <RewritePromptEditor {...control} draft={draft} setDraft={setDraft} />;
+}
+
+function RewritePromptEditor({
+  prompt,
+  fallback,
+  loadLabel,
+  disabled,
+  onSave,
+  draft,
+  setDraft,
+}: RewritePromptControl & {
+  draft: string | null;
+  setDraft: Dispatch<SetStateAction<string | null>>;
+}) {
   const gt = useGT();
   const value = prompt.customInstructions;
-  const [draft, setDraft] = useState<string | null>(null);
   const text = (draft ?? value).trim();
   const dirty = text !== value.trim();
   const canSave = !disabled && text.length > 0 && dirty;
@@ -304,7 +336,7 @@ function RewritePromptEditor({ prompt, fallback, disabled, onSave }: RewriteProm
             disabled={disabled}
             onClick={() => setDraft(fallback)}
           >
-            <T>Restore default text</T>
+            {loadLabel}
           </Button>
         ) : null}
         <Button size="sm" variant="outline" type="submit" disabled={!canSave}>
@@ -315,20 +347,39 @@ function RewritePromptEditor({ prompt, fallback, disabled, onSave }: RewriteProm
   );
 }
 
-function CouncilEntryPrompt({ model, ...control }: RewritePromptControl & { model: string }) {
+function CouncilEntryPrompt({
+  model,
+  inheritedLabel,
+  ...control
+}: RewritePromptControl & { model: string; inheritedLabel: string }) {
   const gt = useGT();
   const { prompt, fallback, disabled } = control;
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const custom = prompt.mode === "custom";
-  const source = custom ? gt("Custom prompt") : gt("Council prompt");
+  if (!custom && draft !== null) setDraft(null);
+  const source = custom ? gt("Custom prompt") : inheritedLabel;
+  const unsaved =
+    !open && custom && draft !== null && draft.trim() !== prompt.customInstructions.trim()
+      ? gt("Unsaved")
+      : null;
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={<Button size="xs" variant={custom ? "outline" : "ghost-muted"} />}
-        aria-label={gt("{model}, {source}", { model, source })}
+        aria-label={gt("{model}, {source}", {
+          model,
+          source: unsaved ? `${source}, ${unsaved}` : source,
+        })}
         disabled={disabled}
       >
         <FilePenLineIcon />
-        {custom ? source : gt("Prompt")}
+        {unsaved ? gt("Custom") : source}
+        {unsaved ? (
+          <span className="text-warning-foreground" aria-hidden>
+            {unsaved}
+          </span>
+        ) : null}
       </PopoverTrigger>
       <PopoverPopup width="lg" side="top" align="end" keepMounted>
         <div className="flex flex-col gap-3">
@@ -337,15 +388,15 @@ function CouncilEntryPrompt({ model, ...control }: RewritePromptControl & { mode
             <div className="w-fit max-w-full">
               <RewritePromptModeSelect
                 label={gt("Prompt source")}
-                defaultLabel={gt("Council prompt")}
+                defaultLabel={inheritedLabel}
                 {...control}
               />
             </div>
           </div>
           {custom ? (
-            <RewritePromptEditor {...control} />
+            <RewritePromptEditor {...control} draft={draft} setDraft={setDraft} />
           ) : (
-            <Textarea aria-label={gt("Council prompt")} rows={3} value={fallback} readOnly />
+            <Textarea aria-label={inheritedLabel} rows={3} value={fallback} readOnly />
           )}
         </div>
       </PopoverPopup>

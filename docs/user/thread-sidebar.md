@@ -388,8 +388,9 @@ answer its questions.
 
 ## Rewrites
 
-Choose the models and reasoning effort in **Settings → Threads → Rewrites**. Set the council's
-shared prompt with **Rewrite prompt**, or open a member's **Prompt** control to set its own.
+Choose the models and reasoning effort in **Settings → Threads → Rewrites**. Switch
+**Built-in prompt** to **Custom** to set a shared prompt. To give a member its own prompt,
+open the prompt control beside its model and select **Custom**.
 Select **Rewrites** on a finished answer to have each member answer the original request independently.
 On web and desktop, compare the candidates in the right panel beside the conversation. Widen
 or maximize the panel for more reading room. On mobile, tap a model to read its answer.
