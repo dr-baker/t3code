@@ -319,6 +319,7 @@ export function SettingsRow({
   onResetOverride,
   control,
   serverScoped = false,
+  allowReadOnlyChildren = false,
   devicePreference = false,
   settingKeys = EMPTY_SETTING_KEYS,
   managedPaths = EMPTY_MANAGED_PATHS,
@@ -335,6 +336,7 @@ export function SettingsRow({
   onResetOverride?: () => void;
   control?: ReactNode;
   serverScoped?: boolean;
+  allowReadOnlyChildren?: boolean;
   /** Saved on this device, so a project cannot override it and the row is read-only there. */
   devicePreference?: boolean;
   settingKeys?: readonly (keyof ServerSettings)[];
@@ -570,7 +572,7 @@ export function SettingsRow({
           </div>
         ) : null}
       </div>
-      {unavailable && children ? (
+      {unavailable && children && !allowReadOnlyChildren ? (
         <div inert className="opacity-50">
           {children}
         </div>

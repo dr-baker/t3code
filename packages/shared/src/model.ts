@@ -5,6 +5,7 @@ import {
   type ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
+  type RewriteCouncilEntry,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
 } from "@t3tools/contracts";
@@ -68,9 +69,7 @@ function getProviderOptionBooleanSelectionValue(
   return typeof value === "boolean" ? value : undefined;
 }
 
-export function rewriteCouncilSeats<Selection extends ModelSelection>(
-  council: ReadonlyArray<Selection>,
-) {
+export function rewriteCouncilSeats(council: ReadonlyArray<RewriteCouncilEntry>) {
   const entries = council.map((selection) => ({
     selection,
     modelKey: JSON.stringify([selection.instanceId, selection.model]),
@@ -78,11 +77,19 @@ export function rewriteCouncilSeats<Selection extends ModelSelection>(
   const counts = new Map<string, number>();
   for (const { modelKey } of entries) counts.set(modelKey, (counts.get(modelKey) ?? 0) + 1);
   const occurrences = new Map<string, number>();
+  const reservedKeys = new Set(council.flatMap(({ seatId }) => (seatId ? [seatId] : [])));
+  const usedKeys = new Set<string>();
   return entries.map(({ selection, modelKey }) => {
     const occurrence = (occurrences.get(modelKey) ?? 0) + 1;
     occurrences.set(modelKey, occurrence);
     const count = counts.get(modelKey) ?? 1;
-    return { selection, key: `${modelKey}/${occurrence}/${count}`, duplicated: count > 1 };
+    let key = selection.seatId;
+    if (key === undefined || usedKeys.has(key)) {
+      key = `${modelKey}/${occurrence}/${count}`;
+      while (reservedKeys.has(key) || usedKeys.has(key)) key += "/";
+    }
+    usedKeys.add(key);
+    return { selection, key, duplicated: count > 1 };
   });
 }
 

@@ -7043,7 +7043,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const councilPrompt = resolveRewritePrompt(rewritePrompt);
       const candidates = [];
-      for (const { prompt, ...modelSelection } of rewriteCouncil) {
+      for (const { seatId: _seatId, prompt, ...modelSelection } of rewriteCouncil) {
         const threadId = ThreadId.make(`rewrite-${command.commandId}-${candidates.length + 1}`);
         const childCommandId = CommandId.make(`${command.commandId}:${threadId}`);
         yield* dispatchThreadFork(

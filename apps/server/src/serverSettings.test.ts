@@ -192,9 +192,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const council = [first, second];
       const custom = { mode: "custom" as const, customInstructions: "Use short paragraphs." };
       yield* service.updateSettings({ rewriteCouncil: council, responseStreamingMode: "turn" });
+      const identifiedCouncil = [
+        { ...first, prompt: custom, seatId: "first-seat" },
+        { ...second, seatId: "second-seat" },
+      ];
       yield* service.updateSettings({
         rewritePrompt: custom,
-        rewriteCouncil: { expected: council, entries: [{ ...first, prompt: custom }, second] },
+        rewriteCouncil: { expected: council, entries: identifiedCouncil },
       });
 
       const conflict = yield* service
@@ -208,11 +212,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         .pipe(Effect.flip);
       assert.equal(outdated.operation, "rewrite-council-client-outdated");
 
+      const withoutSeatIds = [{ ...first, prompt: custom }, second];
+      const olderClientWrite = yield* service.updateSettings({
+        rewriteCouncil: { expected: withoutSeatIds, entries: withoutSeatIds },
+      });
+      assert.deepEqual(olderClientWrite.rewriteCouncil, identifiedCouncil);
+
       yield* service.updateSettings({ rewritePrompt: { ...custom, mode: "default" } });
       const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
       assert.deepEqual(saved.rewritePrompt, { ...custom, mode: "default" });
-      assert.deepEqual(saved.rewriteCouncil, [{ ...first, prompt: custom }, second]);
+      assert.deepEqual(saved.rewriteCouncil, identifiedCouncil);
       assert.equal(saved.responseStreamingMode, "turn");
+
+      const ambiguous = yield* service.updateSettings({
+        rewriteCouncil: { expected: withoutSeatIds, entries: [second, second] },
+      });
+      assert.deepEqual(ambiguous.rewriteCouncil, [second, second]);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

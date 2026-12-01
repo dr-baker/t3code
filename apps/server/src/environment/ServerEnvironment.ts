@@ -237,6 +237,7 @@ export const make = Effect.gen(function* () {
       sideChats: true,
       rewrites: true,
       rewritePrompts: true,
+      rewriteCouncilSeatIds: true,
       vcsBranchStatus: true,
       inlineMessageContext: true,
       requiredWorktreeBootstrap: true,

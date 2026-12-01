@@ -14,6 +14,7 @@ import {
   readCustomModelEntries,
   modelSelectionsEqual,
   pickModelSelection,
+  rewriteCouncilSeats,
   withImplicitFastModeDefault,
 } from "./model.ts";
 
@@ -283,4 +284,13 @@ describe("withImplicitFastModeDefault", () => {
       { id: "fastMode", value: true },
     ]);
   });
+});
+
+it("reserves persisted rewrite seat IDs before deriving legacy keys", () => {
+  const legacySeat = { instanceId: ProviderInstanceId.make("codex"), model: "astra" };
+  const [before] = rewriteCouncilSeats([legacySeat]);
+  const storedSeat = { ...legacySeat, model: "sol", seatId: before!.key };
+  const [legacy, stored] = rewriteCouncilSeats([legacySeat, storedSeat]);
+  expect(stored?.key).toBe(before?.key);
+  expect(legacy?.key).not.toBe(stored?.key);
 });

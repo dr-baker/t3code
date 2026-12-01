@@ -1,5 +1,7 @@
 import {
   DEFAULT_REWRITE_PROMPT,
+  DEFAULT_REWRITE_PROMPT_SETTINGS,
+  EnvironmentId,
   DEFAULT_SERVER_SETTINGS,
   ProviderInstanceId,
   type ServerSettingsPatch,
@@ -25,6 +27,7 @@ const { Children, mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../../lib/uuid", () => ({ uuidv4: () => "new-seat" }));
 vi.mock("react-native", () => ({
   View: Children,
   useWindowDimensions: () => ({ fontScale: 1 }),
@@ -163,6 +166,7 @@ vi.mock("./settings-environment-filter", () => ({
   }),
 }));
 
+import { MobileRewriteCouncil } from "./MobileRewriteCouncil";
 import {
   SettingsThreadsRouteScreen,
   SettingsWorktreesRouteScreen,
@@ -277,26 +281,44 @@ describe("SettingsServerControlsRouteScreen", () => {
   });
 
   it("keeps an unsaved rewrite draft with its own member when collapsed", () => {
-    const target = environment("local", "Local");
-    target.serverConfig.environment.capabilities.rewrites = true;
     const seat = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-astra" };
-    target.serverConfig.settings.rewriteCouncil = [
-      { ...seat, prompt: { mode: "custom", customInstructions: "Lead with the answer." } },
-      seat,
-    ];
-    mocks.targets = [target];
-    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const first = {
+      ...seat,
+      seatId: "original",
+      prompt: { mode: "custom" as const, customInstructions: "Lead with the answer." },
+    };
+    const onChange = vi.fn();
+    const renderCouncil = (council: typeof DEFAULT_SERVER_SETTINGS.rewriteCouncil) =>
+      act(() =>
+        root.render(
+          <MobileRewriteCouncil
+            environmentId={EnvironmentId.make("local")}
+            council={council}
+            prompt={DEFAULT_REWRITE_PROMPT_SETTINGS}
+            councilDisabled={false}
+            promptDisabled={false}
+            onChange={onChange}
+          />,
+        ),
+      );
+    renderCouncil([first]);
 
     const trigger = (label: string) =>
       container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-    expect(trigger("gpt-6-astra #2, Built-in prompt")).toBeTruthy();
-    act(() => trigger("gpt-6-astra #1, Custom prompt")?.click());
+    act(() => trigger("gpt-6-astra, Custom prompt")?.click());
     act(() => mocks.promptInput.onChangeText("Lead with an example."));
-    act(() => trigger("gpt-6-astra #1, Custom prompt")?.click());
-    const unsaved = trigger("gpt-6-astra #1, Custom prompt, Unsaved");
+    act(() => trigger("gpt-6-astra, Custom prompt")?.click());
+    expect(trigger("gpt-6-astra, Custom prompt, Unsaved")?.textContent).toContain("Unsaved");
+
+    renderCouncil([
+      { ...seat, seatId: "new", prompt: { mode: "custom", customInstructions: " " } },
+      first,
+    ]);
+
+    expect(trigger("gpt-6-astra #1, Built-in prompt")).toBeTruthy();
+    const unsaved = trigger("gpt-6-astra #2, Custom prompt, Unsaved");
     expect(unsaved?.textContent).toContain("Unsaved");
-    expect(trigger("gpt-6-astra #2, Built-in prompt")).toBeTruthy();
-    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
 
     act(() => unsaved?.click());
     expect(mocks.promptInput.value).toBe("Lead with an example.");
@@ -305,7 +327,7 @@ describe("SettingsServerControlsRouteScreen", () => {
     );
     act(() => load?.click());
     expect(mocks.promptInput.value).toBe(DEFAULT_REWRITE_PROMPT);
-    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("disables auto-settle when a selected environment cannot save settings", () => {

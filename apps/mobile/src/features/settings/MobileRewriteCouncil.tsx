@@ -3,6 +3,7 @@ import {
   DEFAULT_REWRITE_PROMPT,
   DEFAULT_REWRITE_PROMPT_SETTINGS,
   REWRITE_PROMPT_MAX_LENGTH,
+  readCustomRewritePrompt,
   resolveRewritePrompt,
   selectRewritePromptMode,
   type EnvironmentId,
@@ -18,6 +19,7 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { serverEnvironment } from "../../state/server";
+import { uuidv4 } from "../../lib/uuid";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { RowPressable } from "../../components/ui/RowPressable";
@@ -43,7 +45,8 @@ export function MobileRewriteCouncil({
   const [openEntry, setOpenEntry] = useState<string | null>(null);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const supportsPrompts = config?.environment.capabilities.rewritePrompts === true;
-  const usesSharedCustom = prompt.mode === "custom" && prompt.customInstructions.trim().length > 0;
+  const supportsSeatIds = config?.environment.capabilities.rewriteCouncilSeatIds === true;
+  const usesSharedCustom = readCustomRewritePrompt(prompt) !== undefined;
   const loadBuiltIn = gt("Load built-in text");
   const inheritedPrompt = {
     text: resolveRewritePrompt(prompt),
@@ -51,10 +54,18 @@ export function MobileRewriteCouncil({
     loadLabel: usesSharedCustom ? gt("Load shared text") : loadBuiltIn,
   };
   const sharedDraft = useRewritePromptDraft(prompt);
+  const seats = rewriteCouncilSeats(council);
+  const identifiedCouncil = seats.map(({ selection, key }) =>
+    supportsSeatIds ? { ...selection, seatId: key } : selection,
+  );
   const saveCouncil = (entries: ReadonlyArray<RewriteCouncilEntry>) =>
     onChange({ rewriteCouncil: supportsPrompts ? { expected: council, entries } : entries });
   const replaceSeat = (index: number, entry: RewriteCouncilEntry) =>
-    saveCouncil(council.map((seat, i) => (i === index ? entry : seat)));
+    saveCouncil(
+      identifiedCouncil.map((seat, i) =>
+        i === index ? { ...entry, ...(seat.seatId ? { seatId: seat.seatId } : {}) } : seat,
+      ),
+    );
   const options = buildModelOptions(config, null, undefined, null).filter(
     (o) => !o.isUnavailable && !o.isHidden,
   );
@@ -70,13 +81,16 @@ export function MobileRewriteCouncil({
         seat.prompt ? { ...model.selection, prompt: seat.prompt } : model.selection,
       );
     } else {
-      saveCouncil([...council, model.selection]);
+      saveCouncil([
+        ...identifiedCouncil,
+        supportsSeatIds ? { ...model.selection, seatId: uuidv4() } : model.selection,
+      ]);
     }
   }
   return (
     <SettingsSection title={gt("Rewrites")}>
       <View className="gap-2 px-3 py-2">
-        {rewriteCouncilSeats(council).map(({ selection: seat, key, duplicated }, index) => (
+        {seats.map(({ selection: seat, key, duplicated }, index) => (
           <MobileRewriteCouncilMember
             key={key}
             seat={seat}
@@ -92,7 +106,7 @@ export function MobileRewriteCouncil({
             onChange={(seat) => replaceSeat(index, seat)}
             onRemove={() => {
               setOpenEntry(null);
-              saveCouncil(council.filter((_, i) => i !== index));
+              saveCouncil(identifiedCouncil.filter((_, i) => i !== index));
             }}
           />
         ))}
@@ -164,7 +178,7 @@ function MobileRewriteCouncilMember({
   const name = option?.label ?? seat.model;
   const model = duplicated ? `${name} #${index + 1}` : name;
   const prompt = seat.prompt ?? DEFAULT_REWRITE_PROMPT_SETTINGS;
-  const custom = prompt.mode === "custom";
+  const custom = readCustomRewritePrompt(prompt) !== undefined;
   const draft = useRewritePromptDraft(prompt);
   const unsaved = !expanded && draft.dirty ? gt("Unsaved") : null;
   const source = custom ? gt("Custom prompt") : (inheritedPrompt?.label ?? "");
@@ -226,14 +240,13 @@ function MobileRewriteCouncilMember({
               model,
               source: unsaved ? `${source}, ${unsaved}` : source,
             })}
-            accessibilityState={{ expanded, disabled }}
-            disabled={disabled}
+            accessibilityState={{ expanded }}
             onPress={onTogglePrompt}
             className="min-h-10 justify-center rounded-full bg-subtle px-3 py-2"
           >
             <View className="flex-row items-center gap-2">
               <Text className={custom ? "font-medium text-primary-text" : "text-foreground"}>
-                {unsaved ? gt("Custom") : source}
+                {unsaved && custom ? gt("Custom") : source}
               </Text>
               {unsaved ? <Text className="text-xs text-warning-foreground">{unsaved}</Text> : null}
             </View>
@@ -248,8 +261,8 @@ function MobileRewriteCouncilMember({
           onPress={onRemove}
         />
       </View>
-      {inheritedPrompt && (expanded || custom) ? (
-        <View className={expanded ? "rounded-xl border border-border" : "hidden"}>
+      {inheritedPrompt && expanded ? (
+        <View className="rounded-xl border border-border">
           <MobileRewritePromptOptions
             label={gt("Prompt source")}
             defaultLabel={inheritedPrompt.label}
@@ -394,7 +407,10 @@ function MobileRewritePromptEditor({
           label={gt("Save prompt")}
           size="compact"
           disabled={disabled || text.length === 0 || !dirty}
-          onPress={() => onChange({ mode: "custom", customInstructions: text })}
+          onPress={() => {
+            setDraft(text);
+            onChange({ mode: "custom", customInstructions: text });
+          }}
         />
       </View>
     </View>
