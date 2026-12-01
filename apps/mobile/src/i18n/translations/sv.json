@@ -5491,11 +5491,9 @@
   "e40e6d4ec89b5365": "Default",
   "82d22b1f501a3339": "{model}, {source}",
   "f2bdf3f608a4244e": "Egen instruktion",
-  "3de1abd27b60b731": "Rådets instruktion",
   "1728816d08843f29": "Ta bort {model} från rådet",
   "9a70044d0faa5945": "Instruktionens källa",
   "7703d0d4b0cf358c": "Lägg till modell",
-  "b58f900a5c4250a2": "Instruktion för omskrivning",
   "c9a7c50f6de62fd6": "Inbyggd",
   "b5702d0b64866b08": "Anpassad",
   "ecd1c395461594b8": "Egen omskrivningsinstruktion",
@@ -5503,5 +5501,9 @@
   "571af0fe347e8d1c": "Välj en miljö för att konfigurera dess råd.",
   "64ded830de9b76ba": "Ange en instruktion.",
   "c0ba3f6756b09f30": "Osparade ändringar",
-  "9121227643da2ae2": "Återställ standardtexten"
+  "7d1bb76c955dbedb": "Delad instruktion",
+  "2aeca9ed7d7086dd": "Inbyggd instruktion",
+  "b8d6fbd171667b7b": "Läs in inbyggd text",
+  "7879aa43242d53ca": "Läs in delad text",
+  "b9a24a2ced57204c": "Osparat"
 }

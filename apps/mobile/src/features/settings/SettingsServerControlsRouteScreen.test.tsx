@@ -1,4 +1,9 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts";
+import {
+  DEFAULT_REWRITE_PROMPT,
+  DEFAULT_SERVER_SETTINGS,
+  ProviderInstanceId,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -269,6 +274,38 @@ describe("SettingsServerControlsRouteScreen", () => {
         },
       },
     });
+  });
+
+  it("keeps an unsaved rewrite draft with its own member when collapsed", () => {
+    const target = environment("local", "Local");
+    target.serverConfig.environment.capabilities.rewrites = true;
+    const seat = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-astra" };
+    target.serverConfig.settings.rewriteCouncil = [
+      { ...seat, prompt: { mode: "custom", customInstructions: "Lead with the answer." } },
+      seat,
+    ];
+    mocks.targets = [target];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+
+    const trigger = (label: string) =>
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(trigger("gpt-6-astra #2, Built-in prompt")).toBeTruthy();
+    act(() => trigger("gpt-6-astra #1, Custom prompt")?.click());
+    act(() => mocks.promptInput.onChangeText("Lead with an example."));
+    act(() => trigger("gpt-6-astra #1, Custom prompt")?.click());
+    const unsaved = trigger("gpt-6-astra #1, Custom prompt, Unsaved");
+    expect(unsaved?.textContent).toContain("Unsaved");
+    expect(trigger("gpt-6-astra #2, Built-in prompt")).toBeTruthy();
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+
+    act(() => unsaved?.click());
+    expect(mocks.promptInput.value).toBe("Lead with an example.");
+    const load = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Load built-in text",
+    );
+    act(() => load?.click());
+    expect(mocks.promptInput.value).toBe(DEFAULT_REWRITE_PROMPT);
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
   });
 
   it("disables auto-settle when a selected environment cannot save settings", () => {

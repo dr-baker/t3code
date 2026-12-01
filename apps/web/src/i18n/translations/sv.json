@@ -12625,12 +12625,10 @@
   "91a1fb9f12d2524e": "Top",
   "306078a1dcf128c0": "Bottom",
   "39b4070d872d2028": "Snooze",
-  "b58f900a5c4250a2": "Instruktion för omskrivning",
   "f87a7ee4873e5c5c": "Rådets medlemmar använder den här instruktionen som standard.",
   "ecd1c395461594b8": "Egen omskrivningsinstruktion",
   "82d22b1f501a3339": "{model}, {source}",
   "f2bdf3f608a4244e": "Egen instruktion",
-  "3de1abd27b60b731": "Rådets instruktion",
   "d4ba8834c929844c": "Omskrivningsinstruktion för {model}",
   "9a70044d0faa5945": "Instruktionens källa",
   "512c5f1a156a62d8": "Spara instruktionen",
@@ -12638,5 +12636,9 @@
   "74d40658a4dfeb7c": "omskrivning instruktion inbyggd anpassad",
   "5552066e31a841fe": "Ange en instruktion.",
   "f1c2b5efcc7cc7e7": "Osparade ändringar",
-  "39d7304496631a8b": "Återställ standardtexten"
+  "7d1bb76c955dbedb": "Delad instruktion",
+  "2aeca9ed7d7086dd": "Inbyggd instruktion",
+  "b8d6fbd171667b7b": "Läs in inbyggd text",
+  "7879aa43242d53ca": "Läs in delad text",
+  "b9a24a2ced57204c": "Osparat"
 }

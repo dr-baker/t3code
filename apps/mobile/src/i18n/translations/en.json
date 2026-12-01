@@ -5493,11 +5493,9 @@
   "e40e6d4ec89b5365": "Default",
   "82d22b1f501a3339": "{model}, {source}",
   "f2bdf3f608a4244e": "Custom prompt",
-  "3de1abd27b60b731": "Council prompt",
   "1728816d08843f29": "Remove {model} from council",
   "9a70044d0faa5945": "Prompt source",
   "7703d0d4b0cf358c": "Add model",
-  "b58f900a5c4250a2": "Rewrite prompt",
   "c9a7c50f6de62fd6": "Built-in",
   "b5702d0b64866b08": "Custom",
   "ecd1c395461594b8": "Custom rewrite prompt",
@@ -5505,5 +5503,9 @@
   "571af0fe347e8d1c": "Select an environment to configure its council.",
   "64ded830de9b76ba": "Enter a prompt.",
   "c0ba3f6756b09f30": "Unsaved changes",
-  "9121227643da2ae2": "Restore default text"
+  "7d1bb76c955dbedb": "Shared prompt",
+  "2aeca9ed7d7086dd": "Built-in prompt",
+  "b8d6fbd171667b7b": "Load built-in text",
+  "7879aa43242d53ca": "Load shared text",
+  "b9a24a2ced57204c": "Unsaved"
 }
