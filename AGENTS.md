@@ -4,6 +4,13 @@ T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provid
 
 You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
 
+## Daniel's personal guidance
+
+- Before implementing, find the closest existing implementation and reuse or extend it wherever possible. Trace the affected callers and entry points, then run focused checks to verify that existing behavior still works.
+- For any user-facing addition, inspect comparable T3 Code features first. Reuse their UI components and UX patterns where they fit. Match the existing visual and interaction patterns when a new component is needed.
+- For a diff over 200 changed lines, default to setting up a hands-on feel test for Daniel. Use the web client if the workflow needs neither real threads nor an installed app. Otherwise, install a test build of the relevant app. Give Daniel the steps to try the change.
+- For submissions to upstream `pingdotgg/t3code`, use the `git-issue` skill for issues and `theo-pr-style` for PRs. Whenever style is unclear, check comparable upstream work by Theo or Julius.
+
 ## What makes T3 Code special?
 
 We have over 500,000 users who love T3 Code. It's important we maintain the things they love as we continue to iterate on the product. Here's a brief list of the things we can never compromise on.
