@@ -132,4 +132,32 @@ describe("threadOutline", () => {
     expect(delta).toContain("[item-b] (file_change) src/cache.ts (+3 -1)");
     expect(delta).not.toContain("diff body");
   });
+
+  it("summarizes approval cards without exposing their payloads", () => {
+    const handoff: OrchestrationV2TurnItem = {
+      ...base,
+      type: "handoff_request",
+      status: "waiting",
+      handoffStatus: "pending",
+      continuationPrompt: "A private continuation prompt",
+    };
+    const feedback: OrchestrationV2TurnItem = {
+      ...base,
+      type: "feedback_request",
+      status: "completed",
+      feedbackStatus: "sent",
+      preview: {
+        kind: "bug",
+        subject: "A private report",
+        expected: "",
+        actual: "",
+        workaround: "",
+        trace: null,
+      },
+    };
+
+    expect(formatTurnItemOutline(handoff)).toBe("Thread handoff request [pending]");
+    expect(formatTurnItemOutline(feedback)).toBe("Feedback request [sent]");
+    expect(isOversightCountedStep(feedback)).toBe(false);
+  });
 });

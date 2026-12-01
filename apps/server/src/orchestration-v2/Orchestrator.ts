@@ -18163,8 +18163,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? dispatch
         : threadDispatch.withLock(command.sourceThreadId, dispatch);
     }
-    if (command.type === "thread.archive" || command.type === "thread.unarchive") {
-      return yield* threadDispatch.withLock(
+    if (
+      command.type === "thread.delete" ||
+      command.type === "thread.archive" ||
+      command.type === "thread.unarchive"
+    ) {
+      const cascade = threadDispatch.withLock(
         command.threadId,
         (command.type === "thread.delete"
           ? liveDeletionCascadeIds(command.threadId)
@@ -18179,8 +18183,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         ),
       );
-    }
-    if (command.type === "thread.delete") {
+      if (command.type !== "thread.delete") return yield* cascade;
       return yield* threadDispatch.withDeletionLock(
         Effect.gen(function* () {
           const thread = yield* projectionStore
@@ -18191,19 +18194,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
             );
           const source = rewriteSourceRun(thread);
-          const deletion = threadDispatch.withLock(
-            command.threadId,
-            liveSideChatIds(command.threadId).pipe(
-              Effect.flatMap((sideChatIds) =>
-                sideChatIds.reduce(
-                  (locked, sideChatId) => threadDispatch.withLock(sideChatId, locked),
-                  dispatchWithReceiptEffect(command, sideChatIds),
-                ),
-              ),
-            ),
-          );
           // Serialize deletion with the parent's rewrite selection and consumption.
-          return yield* source ? threadDispatch.withLock(source.threadId, deletion) : deletion;
+          return yield* source ? threadDispatch.withLock(source.threadId, cascade) : cascade;
         }),
       );
     }

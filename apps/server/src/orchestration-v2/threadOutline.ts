@@ -103,6 +103,8 @@ export function isOversightCountedStep(item: OrchestrationV2TurnItem): boolean {
     case "thread_created":
     case "secret_request":
     case "link_request":
+    case "handoff_request":
+    case "feedback_request":
       return false;
     default: {
       const _exhaustive: never = item;
@@ -190,6 +192,10 @@ export function formatTurnItemOutline(item: OrchestrationV2TurnItem): string | n
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`
         : `Asked the user to link ${item.url ?? "an environment"}: ${item.linkStatus}.`;
+    case "handoff_request":
+      return `Thread handoff request [${item.handoffStatus}]`;
+    case "feedback_request":
+      return `Feedback request [${item.feedbackStatus}]`;
     case "subagent": {
       const label = item.title ?? firstLineCompact(item.prompt, 120);
       return `subagent [${item.status}] ${label}`;
