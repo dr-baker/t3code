@@ -24,6 +24,8 @@ import {
 } from "./threadDetails";
 
 export { environmentThreadDetails, threadEnvironment, threadFamilies } from "./threadDetails";
+export const environmentThreadStateAtom = environmentThreads.stateAtom;
+import { environmentPresentations } from "./presentation";
 
 export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
@@ -31,6 +33,7 @@ export const olderSettledThreads = createOlderSettledThreadAtoms(
 );
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   lookupThreadAtom: threadFamilies.lookupThreadAtom,

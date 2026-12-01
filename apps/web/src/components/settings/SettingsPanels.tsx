@@ -44,9 +44,11 @@ import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
   canCheckForUpdate,
+  getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDisabledReason,
   getDesktopUpdateInstallConfirmationMessage,
+  installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
@@ -259,8 +261,18 @@ function AboutVersionSection() {
         setIsUpdateActionPending(false);
         return;
       }
-      void bridge
-        .installUpdate()
+      void installDesktopUpdate(bridge)
+        .then((result) => {
+          const actionError = getDesktopUpdateActionError(result);
+          if (!actionError) return;
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt("Could not install update"),
+              description: actionError,
+            }),
+          );
+        })
         .catch((error: unknown) => {
           toastManager.add(
             stackedThreadToast({
@@ -504,6 +516,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt("Diff colors")]
       : []),
     ...(settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? [gt("Chat width")] : []),
+    ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
+      ? [gt("HTML preview width")]
+      : []),
     ...(settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay
       ? [gt("Effort display")]
       : []),
@@ -532,12 +547,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
       ? [gt("Project order")]
-      : []),
-    ...(settings.sidebarCompactCards !== DEFAULT_UNIFIED_SETTINGS.sidebarCompactCards
-      ? ["Compact sidebar items"]
-      : []),
-    ...(settings.sidebarSingleLineThreads !== DEFAULT_UNIFIED_SETTINGS.sidebarSingleLineThreads
-      ? ["Single-line sidebar threads"]
       : []),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt("Working section")]
@@ -725,6 +734,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+      htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       language: DEFAULT_UNIFIED_SETTINGS.language,
@@ -750,8 +760,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-      sidebarCompactCards: DEFAULT_UNIFIED_SETTINGS.sidebarCompactCards,
-      sidebarSingleLineThreads: DEFAULT_UNIFIED_SETTINGS.sidebarSingleLineThreads,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarPinnedMaxRows: DEFAULT_UNIFIED_SETTINGS.sidebarPinnedMaxRows,
       sidebarPinnedIconFadeAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarPinnedIconFadeAfterDays,
@@ -973,63 +981,6 @@ export function GeneralSettingsPanel() {
             </Select>
           }
         />
-        <SettingsRow
-          {...setting("compact-sidebar-cards")}
-          description={gt(
-            "Show provider logos beside the project and hide the metadata row. Turn off to restore expanded items.",
-          )}
-          resetAction={
-            settings.sidebarCompactCards !== DEFAULT_UNIFIED_SETTINGS.sidebarCompactCards ? (
-              <SettingResetButton
-                ariaLabel={gt("Reset compact sidebar items to default")}
-                onClick={() =>
-                  updateSettings({
-                    sidebarCompactCards: DEFAULT_UNIFIED_SETTINGS.sidebarCompactCards,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.sidebarCompactCards}
-              onCheckedChange={(checked) =>
-                updateSettings({ sidebarCompactCards: Boolean(checked) })
-              }
-              aria-label={gt("Compact sidebar items")}
-            />
-          }
-        />
-
-        <SettingsRow
-          {...setting("single-line-sidebar-threads")}
-          description={gt(
-            "Show sidebar threads as a project icon and title. Hover for the time and thread actions.",
-          )}
-          resetAction={
-            settings.sidebarSingleLineThreads !==
-            DEFAULT_UNIFIED_SETTINGS.sidebarSingleLineThreads ? (
-              <SettingResetButton
-                ariaLabel={gt("Reset single-line sidebar threads to default")}
-                onClick={() =>
-                  updateSettings({
-                    sidebarSingleLineThreads: DEFAULT_UNIFIED_SETTINGS.sidebarSingleLineThreads,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.sidebarSingleLineThreads}
-              onCheckedChange={(checked) =>
-                updateSettings({ sidebarSingleLineThreads: Boolean(checked) })
-              }
-              aria-label={gt("Single-line sidebar threads")}
-            />
-          }
-        />
-
         <SettingsRow
           {...setting("pinned-thread-placement")}
           description={gt("Place the pinned threads drawer above or below your active threads.")}
@@ -2220,6 +2171,7 @@ export function ThreadsSettingsPanel() {
   const textGenerationModelSelection = resolveAppModelSelectionState(
     settings,
     textGenerationProviders,
+    textGenerationTargets.entries,
   );
   const textGenInstanceId = textGenerationModelSelection.instanceId;
   const textGenModel = textGenerationModelSelection.model;
@@ -2622,6 +2574,7 @@ export function ThreadsSettingsPanel() {
                           ),
                         },
                         textGenerationProviders,
+                        textGenerationTargets.entries,
                       ),
                     });
                   }}
@@ -2647,6 +2600,7 @@ export function ThreadsSettingsPanel() {
                             ),
                           },
                           textGenerationProviders,
+                          textGenerationTargets.entries,
                         ),
                       });
                     }}
@@ -2928,7 +2882,9 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt("How we handle your data, including the anonymous usage data T3 Code collects.")
+              ? gt(
+                  "How we handle your data, including the pseudonymous product usage data T3 Code collects.",
+                )
               : gt("How we handle your data. {telemetryOff}", { telemetryOff })
           }
           control={

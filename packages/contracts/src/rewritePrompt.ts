@@ -41,7 +41,6 @@ export function selectRewritePromptMode(
 }
 
 const decodeSelection = Schema.decodeEffect(ModelSelection);
-const encodeSelection = Schema.encodeEffect(ModelSelection);
 const promptField = { prompt: Schema.optionalKey(RewritePromptSettings) };
 export const RewriteCouncilEntry = Schema.Struct({
   ...ModelSelection.from.fields,
@@ -55,11 +54,7 @@ export const RewriteCouncilEntry = Schema.Struct({
           Effect.mapError((error) => error.issue),
           Effect.map((value) => ({ ...value, ...(prompt === undefined ? {} : { prompt }) })),
         ),
-      encode: ({ prompt, ...selection }, options) =>
-        encodeSelection(selection, options).pipe(
-          Effect.mapError((error) => error.issue),
-          Effect.map((value) => ({ ...value, ...(prompt === undefined ? {} : { prompt }) })),
-        ),
+      encode: Effect.succeed,
     }),
   ),
 );

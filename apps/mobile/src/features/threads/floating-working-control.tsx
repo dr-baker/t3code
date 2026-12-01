@@ -295,9 +295,12 @@ export function FloatingWorkingControl(props: {
       {hasQueue ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("{count, plural, other {Open queue, {count} messages}}", {
-            count: props.queuedCount,
-          })}
+          accessibilityLabel={gt(
+            "{count, plural, one {Open queue, {count} message} other {Open queue, {count} messages}}",
+            {
+              count: props.queuedCount,
+            },
+          )}
           accessibilityHint={gt("Opens queued messages to send now, edit, or remove")}
           onPress={props.onOpenQueue}
           onLayout={(event) => setQueueWidth(settleWidth(event.nativeEvent.layout.width))}
@@ -580,7 +583,6 @@ function ScrollArrow(props: {
       accessibilityLabel={
         props.direction === "up" ? gt("Scroll to final response") : gt("Scroll to end")
       }
-      activateOnPressIn
       className={
         props.glass
           ? "h-11 w-11 bg-transparent"

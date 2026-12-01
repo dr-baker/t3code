@@ -58,16 +58,12 @@ function readMainContentBounds(): SwipeBounds {
 }
 
 // `event.target` stops at a shadow host; the composed path also reaches scrollers inside it.
-function canScrollHorizontally(path: readonly EventTarget[], deltaX: number): boolean {
+function hasHorizontalScroller(path: readonly EventTarget[]): boolean {
   for (const element of path) {
     if (!(element instanceof Element) || element.scrollWidth <= element.clientWidth) continue;
     const { overflowX } = getComputedStyle(element);
     if (overflowX !== "auto" && overflowX !== "scroll") continue;
-    const canScroll =
-      deltaX < 0
-        ? element.scrollLeft > 0
-        : element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
-    if (canScroll) return true;
+    return true;
   }
   return false;
 }
@@ -85,16 +81,19 @@ function lockSwipeAxis(
   if (Math.abs(sumX) <= Math.abs(sumY) || isVerticalScroll(Math.abs(sumX), Math.abs(sumY))) {
     return { kind: "ignored" };
   }
+  // Preview contents can scroll in another document or on the server, outside this DOM.
   if (
     path.some(
       (node) =>
         node instanceof Element &&
-        node.matches('[role="dialog"], [role="alertdialog"], [data-preview-viewport]'),
+        node.matches(
+          '[role="dialog"], [role="alertdialog"], [data-preview-panel-mode], [data-preview-viewport], [data-server-browser-surface]',
+        ),
     )
   ) {
     return { kind: "ignored" };
   }
-  if (pending.scrollDirectionAtStart === Math.sign(sumX) || canScrollHorizontally(path, sumX)) {
+  if (pending.scrollDirectionAtStart === Math.sign(sumX) || hasHorizontalScroller(path)) {
     return { kind: "ignored" };
   }
   const direction = sumX < 0 ? "back" : "forward";
@@ -222,9 +221,7 @@ export function HistorySwipeNavigation() {
           unclaimedWheel = {
             event,
             path,
-            scrollDirection: canScrollHorizontally(path, event.deltaX)
-              ? Math.sign(event.deltaX)
-              : 0,
+            scrollDirection: hasHorizontalScroller(path) ? Math.sign(event.deltaX) : 0,
           };
           if (unclaimedFrame === undefined) {
             unclaimedFrame = requestAnimationFrame(clearUnclaimedWheel);
