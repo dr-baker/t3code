@@ -25,7 +25,7 @@ type SwipeGesture =
   | {
       kind: "pending";
       path: EventTarget[];
-      scrollDirectionAtStart: number;
+      scrollerAtStart: boolean;
       y: number;
       sumX: number;
       sumY: number;
@@ -93,7 +93,7 @@ function lockSwipeAxis(
   ) {
     return { kind: "ignored" };
   }
-  if (pending.scrollDirectionAtStart === Math.sign(sumX) || hasHorizontalScroller(path)) {
+  if (pending.scrollerAtStart || hasHorizontalScroller(path)) {
     return { kind: "ignored" };
   }
   const direction = sumX < 0 ? "back" : "forward";
@@ -140,7 +140,7 @@ export function HistorySwipeNavigation() {
     let gestureStartedAt = 0;
     let contact: NativeContact | "idle" | null = null;
     let unclaimedWheel:
-      | { event: WheelEvent; path: EventTarget[]; scrollDirection: number }
+      | { event: WheelEvent; path: EventTarget[]; scrollerAtStart: boolean }
       | undefined;
     let unclaimedFrame: number | undefined;
     let releaseFrame: number | undefined;
@@ -221,7 +221,7 @@ export function HistorySwipeNavigation() {
           unclaimedWheel = {
             event,
             path,
-            scrollDirection: hasHorizontalScroller(path) ? Math.sign(event.deltaX) : 0,
+            scrollerAtStart: hasHorizontalScroller(path),
           };
           if (unclaimedFrame === undefined) {
             unclaimedFrame = requestAnimationFrame(clearUnclaimedWheel);
@@ -249,7 +249,7 @@ export function HistorySwipeNavigation() {
             : {
                 kind: "pending",
                 path: buffered?.path ?? event.composedPath(),
-                scrollDirectionAtStart: buffered?.scrollDirection ?? 0,
+                scrollerAtStart: buffered?.scrollerAtStart ?? false,
                 y: event.clientY,
                 sumX: 0,
                 sumY: 0,

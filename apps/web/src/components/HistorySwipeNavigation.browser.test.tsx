@@ -85,7 +85,7 @@ describe("HistorySwipeNavigation", () => {
     ["end", "back", -130, "wheel first", true],
     ["end", "forward", 130, "wheel first", true],
     ["end", "forward", 130, "release first", true],
-    ["end", "back", -130, "next from edge", true],
+    ["end", "back", -130, "next from edge", false],
     ["end", "back", -130, "next reaches edge", false],
     ["end", "back", -130, "shift held", false],
     ["end", "back", -130, "shift pressed during swipe", false],
