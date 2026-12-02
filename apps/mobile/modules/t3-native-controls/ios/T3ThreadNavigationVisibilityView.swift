@@ -14,13 +14,20 @@ final class T3ThreadNavigationVisibilityView: ExpoView {
       animator.finishAnimation(at: .current)
     }
     let alpha: CGFloat = hidden ? 0 : 1
+    let hiddenTransform = CGAffineTransform(translationX: 0, y: -18).scaledBy(x: 0.95, y: 0.95)
+    let transform: CGAffineTransform = hidden ? hiddenTransform : .identity
     if UIAccessibility.isReduceMotionEnabled {
       bar.alpha = alpha
+      bar.transform = .identity
       if !hidden { restoreBar() }
       return
     }
-    let animator = UIViewPropertyAnimator(duration: hidden ? 0.16 : 0.22, curve: .easeOut) {
+    let animator = UIViewPropertyAnimator(
+      duration: hidden ? 0.36 : 0.32,
+      dampingRatio: 0.92
+    ) {
       bar.alpha = alpha
+      bar.transform = transform
     }
     animator.addCompletion { [weak self] position in
       if !hidden && position == .end { self?.restoreBar() }
@@ -69,6 +76,7 @@ final class T3ThreadNavigationVisibilityView: ExpoView {
     for gesture in popGestures { gesture.removeTarget(self, action: #selector(popStarted(_:))) }
     popGestures.removeAll()
     hiddenBar?.alpha = 1
+    hiddenBar?.transform = .identity
     hiddenBar = nil
   }
 }

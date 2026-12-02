@@ -22,7 +22,7 @@ const atOffset = (y: number) =>
     },
   }) as NativeSyntheticEvent<NativeScrollEvent>;
 
-it("hides during a user drag and coast, and restores on settling or when disabled", async () => {
+it("hides during an upward drag and coast, stays hidden while reading, and restores on reverse scroll, end, tap, or disable", async () => {
   vi.useFakeTimers();
   using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
   const root = createRoot(document.createElement("div"));
@@ -41,25 +41,23 @@ it("hides during a user drag and coast, and restores on settling or when disable
   expect(result.hidden).toBe(false);
 
   await act(async () => result.handlers?.onScrollBeginDrag(atOffset(100)));
-  await act(async () => result.handlers?.onScroll(atOffset(69)));
+  await act(async () => result.handlers?.onScroll(atOffset(78)));
   expect(result.hidden).toBe(false);
   await act(async () => result.handlers?.onScroll(atOffset(160)));
   expect(result.hidden).toBe(false);
+  await act(async () => result.handlers?.onScroll(atOffset(120)));
+  expect(result.hidden).toBe(true);
+  await act(async () => result.handlers?.onScroll(atOffset(130)));
+  expect(result.hidden).toBe(true);
+  await act(async () => result.handlers?.onScroll(atOffset(140)));
+  expect(result.hidden).toBe(false);
   await act(async () => result.handlers?.onScroll(atOffset(100)));
   expect(result.hidden).toBe(true);
-  await act(async () => result.handlers?.onScroll(atOffset(110)));
-  expect(result.hidden).toBe(true);
-  await act(async () => result.handlers?.onScroll(atOffset(120)));
-  expect(result.hidden).toBe(false);
-  await act(async () => result.handlers?.onScroll(atOffset(70)));
-  expect(result.hidden).toBe(true);
   await act(async () => result.handlers?.onScrollEndDrag());
-  await act(async () => {
-    vi.advanceTimersByTime(100);
-    result.handlers?.onScroll(atOffset(150));
-  });
-  expect(result.hidden).toBe(true);
   await act(async () => vi.runOnlyPendingTimers());
+  expect(result.hidden).toBe(true);
+
+  await act(async () => result.reveal());
   expect(result.hidden).toBe(false);
 
   await act(async () => {
@@ -73,20 +71,14 @@ it("hides during a user drag and coast, and restores on settling or when disable
     result.handlers?.onScrollEndDrag();
     result.handlers?.onMomentumScrollBegin();
     result.handlers?.onScroll(atOffset(100));
-    vi.advanceTimersByTime(500);
   });
   expect(result.hidden).toBe(true);
   await act(async () => result.handlers?.onMomentumScrollEnd());
   expect(result.hidden).toBe(true);
-  await act(async () => vi.runOnlyPendingTimers());
-  expect(result.hidden).toBe(false);
 
   await act(async () => {
-    result.handlers?.onScrollBeginDrag(atOffset(150));
-    result.handlers?.onScroll(atOffset(100));
+    result.handlers?.onScroll(atOffset(480));
   });
-  expect(result.hidden).toBe(true);
-  await act(async () => result.reveal());
   expect(result.hidden).toBe(false);
 
   await act(async () => {

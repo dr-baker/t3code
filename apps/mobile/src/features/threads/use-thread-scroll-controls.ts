@@ -1,10 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
-const MINIMIZE_DISTANCE = 40;
-const REVEAL_DISTANCE = 18;
-const END_CLEARANCE = 12;
-const READ_PAUSE_MS = 320;
+export const SCROLL_CHROME_MOTION = {
+  minimizeDistance: 28,
+  revealDistance: 18,
+  endClearance: 12,
+  hideDurationMs: 360,
+  revealDurationMs: 320,
+  dampingRatio: 0.92,
+  opacityRamp: 1.35,
+  bottomTranslateY: 56,
+  bottomMinScale: 0.86,
+  floatTranslateY: 20,
+  floatMinScale: 0.9,
+} as const;
 
 function feedScrollPosition(event: NativeSyntheticEvent<NativeScrollEvent>) {
   const { contentInset, contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -12,7 +21,7 @@ function feedScrollPosition(event: NativeSyntheticEvent<NativeScrollEvent>) {
   const max = Math.max(min, contentSize.height + contentInset.bottom - layoutMeasurement.height);
   return {
     offset: Math.min(max, Math.max(min, contentOffset.y)),
-    nearEnd: contentOffset.y >= max - END_CLEARANCE,
+    nearEnd: contentOffset.y >= max - SCROLL_CHROME_MOTION.endClearance,
   };
 }
 
@@ -49,14 +58,12 @@ export function useThreadScrollControls(available: boolean, eligible: boolean) {
     phase: "idle" as "idle" | "drag" | "released" | "coasting",
     turningOffset: 0,
     hidden: false,
-    timer: undefined as ReturnType<typeof setTimeout> | undefined,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the native gesture and its timer when the feed stops accepting scroll gestures
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets gesture tracking when the feed stops accepting scroll gestures
   useLayoutEffect(() => {
     if (!enabled) return;
     const state = gesture.current;
     return () => {
-      clearTimeout(state.timer);
       state.phase = "idle";
       state.hidden = false;
     };
@@ -64,24 +71,25 @@ export function useThreadScrollControls(available: boolean, eligible: boolean) {
 
   const reveal = () => {
     const state = gesture.current;
-    clearTimeout(state.timer);
     state.phase = "idle";
     state.hidden = false;
     setHidden(false);
   };
   const onScrollBeginDrag = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const state = gesture.current;
-    clearTimeout(state.timer);
     state.phase = "drag";
     state.turningOffset = feedScrollPosition(event).offset;
   };
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const state = gesture.current;
-    if (state.phase !== "drag" && state.phase !== "coasting") return;
     const { offset, nearEnd } = feedScrollPosition(event);
+    if (state.phase !== "drag" && state.phase !== "coasting") {
+      if (state.hidden && nearEnd) reveal();
+      return;
+    }
     if (state.hidden) {
       state.turningOffset = Math.min(state.turningOffset, offset);
-      if (nearEnd || offset - state.turningOffset >= REVEAL_DISTANCE) {
+      if (nearEnd || offset - state.turningOffset >= SCROLL_CHROME_MOTION.revealDistance) {
         state.hidden = false;
         state.turningOffset = offset;
         setHidden(false);
@@ -89,7 +97,7 @@ export function useThreadScrollControls(available: boolean, eligible: boolean) {
       return;
     }
     state.turningOffset = Math.max(state.turningOffset, offset);
-    if (!nearEnd && state.turningOffset - offset >= MINIMIZE_DISTANCE) {
+    if (!nearEnd && state.turningOffset - offset >= SCROLL_CHROME_MOTION.minimizeDistance) {
       state.hidden = true;
       state.turningOffset = offset;
       setHidden(true);
@@ -99,19 +107,16 @@ export function useThreadScrollControls(available: boolean, eligible: boolean) {
     const state = gesture.current;
     if (state.phase !== "drag") return;
     state.phase = "released";
-    state.timer = setTimeout(reveal, READ_PAUSE_MS);
   };
   const onMomentumScrollBegin = () => {
     const state = gesture.current;
     if (state.phase !== "released") return;
-    clearTimeout(state.timer);
     state.phase = "coasting";
   };
   const onMomentumScrollEnd = () => {
     const state = gesture.current;
     if (state.phase !== "coasting") return;
     state.phase = "idle";
-    state.timer = setTimeout(reveal, READ_PAUSE_MS);
   };
   return {
     hidden: enabled && hidden,
