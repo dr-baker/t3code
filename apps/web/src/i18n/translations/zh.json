@@ -916,8 +916,8 @@
   "7ac52df3f6b0a072": "{minutes} 分钟",
   "8ebe1f516687cb93": "{hours} 小时",
   "1c7254ae11bf7cdc": "{days} 天",
-  "352655bb7a196642": "{kind, select, sideChat {{need, select, input {侧聊需要输入} approval {侧聊需要批准} other {侧聊需要你处理}}} other {{need, select, input {子智能体需要输入} approval {子智能体需要批准} other {子智能体需要你处理}}}}",
-  "e931fd397ade526b": "{kind, select, sideChat {{need, select, input {{count} 个侧聊需要输入} approval {{count} 个侧聊需要批准} other {{count} 个侧聊需要你处理}}} subagent {{need, select, input {{count} 个子智能体需要输入} approval {{count} 个子智能体需要批准} other {{count} 个子智能体需要你处理}}} other {{need, select, input {{count} 个会话需要输入} approval {{count} 个会话需要批准} other {{count} 个会话需要你处理}}}}",
+  "3aa6b4e41f935356": "{kind, select, compare {{need, select, input {模型需要输入} approval {模型需要批准} other {模型需要你的处理}}} sideChat {{need, select, input {侧边对话需要输入} approval {侧边对话需要批准} other {侧边对话需要你的处理}}} other {{need, select, input {子代理需要输入} approval {子代理需要批准} other {子代理需要你的处理}}}}",
+  "ed668d60137e6139": "{kind, select, compare {{need, select, input {{count} 个模型需要输入} approval {{count} 个模型需要批准} other {{count} 个模型需要你的处理}}} sideChat {{need, select, input {{count} 个侧边对话需要输入} approval {{count} 个侧边对话需要批准} other {{count} 个侧边对话需要你的处理}}} subagent {{need, select, input {{count} 个子代理需要输入} approval {{count} 个子代理需要批准} other {{count} 个子代理需要你的处理}}} other {{need, select, input {{count} 个线程需要输入} approval {{count} 个线程需要批准} other {{count} 个线程需要你的处理}}}}",
   "f7b40089dae502b6": "{total} 个智能体中有 {live} 个正在工作",
   "ba1727ddc7a0a0b6": "{count, plural, other {{count} 个智能体已完成}}",
   "4dd09c829329a994": "排队消息",
@@ -2924,11 +2924,13 @@
   "158d77e7a872186e": "已取消置顶 {count, plural, other {{count} 个会话}}",
   "5d38c668c52bc915": "已归档 {count, plural, other {{count} 个会话}}",
   "6789de8d4ecec9f8": "已丢弃 {count, plural, other {{count} 个草稿}}",
+  "58071140c40f39e3": "已选择胜出模型",
   "1a8ee983ab8119c7": "已撤销收尾 {count, plural, other {{count} 个会话}}",
   "c57355fdd247fcb3": "已撤销暂缓 {count, plural, other {{count} 个会话}}",
   "711d9195c6ef078d": "已撤销取消置顶 {count, plural, other {{count} 个会话}}",
   "2d8200d842d811b6": "已撤销归档 {count, plural, other {{count} 个会话}}",
   "9dd1db0ec5544c22": "已撤销丢弃 {count, plural, other {{count} 个草稿}}",
+  "574e615a8c7e3626": "已恢复模型对比",
   "992fa6e20cf2d8dc": "按 {shortcut} 撤销",
   "33b29a0f59128a96": "撤销",
   "18f6f0c65340bd1e": "{summary}，{label}",
@@ -3246,10 +3248,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "位于打开此页面的计算机上"
-      ]
+      "c": [" ", "位于打开此页面的计算机上"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3261,10 +3260,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· 运行它的任何人都会获得此访问权限"
-      ]
+      "c": [" ", "· 运行它的任何人都会获得此访问权限"]
     }
   ],
   "c54cc9c75db9dc58": "请只批准你刚刚发起的登录。",
@@ -3384,6 +3380,8 @@
   "68a4461e56df0896": "正在准备语音输入",
   "4bc6e68c58cbb173": "仍在把附加的上下文放入这条消息。",
   "62bf4adef45b9830": "标签加载完成后请再次发送。",
+  "39ffb21d652f3bca": "群发仅支持文本提示词",
+  "ac0e9f5bfe124c1c": "请将附件发送给此模型，或在群发前移除附件。",
   "d0e9c30191edf07e": "回复 {titles}",
   "22182c7abff35fe3": "正在回复",
   "794050bb4d783744": "取消回复",
@@ -3500,6 +3498,56 @@
   "890b662798f00182": "没有输出。",
   "346e42415ac6d374": "更早的输出未显示",
   "1f096fe18e675975": "更多输入框控件",
+  "9e56f52e8b70439c": "无法启动模型对比。",
+  "42fb701a598181c7": "部分模型未能启动",
+  "d400e303d81d89b1": "立即将此提示词发送给所有选定模型，或留空以便在各列分别输入…",
+  "5027df740d24d066": "从此回合对比模型",
+  "a78a5daf1ceba638": "将此对话分叉为此线程下的并排模型列。随时选择胜出方案或将任意分支独立出去。",
+  "b01b4243c857ff75": [
+    "选择 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "–",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 个模型"
+  ],
+  "8d8aabc001c6ffc2": [
+    "已选 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个"
+  ],
+  "00bdc155299a3460": "此环境中未找到就绪的提供商。",
+  "c0b7320673cee145": "每个模型使用独立工作树",
+  "b232fae7bff7978f": [
+    "为每个模型从 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 创建分支，避免代码修改冲突。"
+  ],
+  "dfb9febef4381c63": "首个提示词（可选）",
+  "eaebc7e458adf656": [
+    "对比 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个模型"
+  ],
   "c1faef1435412551": "图片附件",
   "6bf404d068867eba": "草稿附件可能无法保留",
   "d34bfcfec9cf90ef": "正在准备",
@@ -3606,6 +3654,9 @@
   "dee2b3b21ed86aa8": "点击以加入队列，{modifier}+点击或按 {shortcut} 以引导",
   "35e0b8f7418b4a86": "点击以加入队列，{modifier}+点击以引导",
   "eed080cf5eb25bfd": "先总结 {tokens} token 的历史记录，再发送",
+  "b235a03e85e3758d": "发送给全部 {count} 个模型",
+  "a0595175abd21469": "全部 ({count})",
+  "adc3d8d77277ae32": "发送给全部 {count} 个模型 ({modifier}+Shift+Enter)",
   "e4116d7f64a6f593": "发送前压缩 {tokens} token 的历史记录",
   "d6143c122719b099": "保留",
   "7335dc479a68818e": "压缩",
@@ -4511,9 +4562,11 @@
   "3c7763243445b28d": "停止服务器",
   "991cc9fb37606c91": "（空响应）",
   "36e4b8d2db087296": "从这条回复分叉",
+  "7ea08d3a7fd778a8": "从此回复对比模型",
   "4c31c24e9cbabe31": "{title} 的分叉",
   "c92a0bab54261695": "回复这条回答",
   "f6958f38dc87c712": "从这条回复分叉",
+  "9d74386859696c7d": "从此回复对比模型",
   "72f8e14b1246d224": "回复这条回答",
   "01d7728e893c281d": "跳转到消息：{text}",
   "e5428a0daffa236c": "用户消息",
@@ -5735,6 +5788,27 @@
   "b3a779a7cf9fccab": "请为此项目打开一个对话后重试。",
   "e3796d26e9912913": "对话当前无法接收输入。",
   "4ff72c2acc7f6656": "加载中…",
+  "69c4909bc8acbb0b": "在差异面板中查看此模型的更改",
+  "671d1bc91d0ad172": "选择",
+  "c55aba6a39f4550d": "独立为单独线程",
+  "81ef406031a3e40e": "从对比中移除",
+  "bb3003e1dbea4853": "无法发送给模型",
+  "4b3987b2fbc19e22": "已发送给 {sent}/{total} 个模型",
+  "457bb9b856586e01": "再次发送以仅重试失败的模型。",
+  "011457014152c6d9": "无法选择胜出模型",
+  "876755973abba13e": "无法撤销胜出模型选择",
+  "84eccdaa4d8f3c01": "无法独立出线程",
+  "74475e2a8549b514": "已独立到侧边栏",
+  "b2be70822d55f16a": "Open",
+  "ce7b0583d0b17907": "无法移除模型",
+  "6b9981ab5c38e22d": "切换当前聚焦模型的差异面板",
+  "577c67a71cc458dd": "切换当前聚焦模型的文件面板",
+  "8913bcbb04d23ba2": "为当前聚焦模型打开终端",
+  "616f455b68bb880d": "为当前聚焦模型打开浏览器",
+  "934fb9d47dfc1ec4": "模型对比",
+  "e9a978b71bf48101": "对比模型",
+  "cfadc17cd3ded991": "审批",
+  "25971e402fcc1858": "输入",
   "69858f722a57708c": "搜索 {projectName} 文件",
   "e1e1094e43a5f3d7": "{error} 点击重试。",
   "ddb58ada5516a46d": "{projectName} 文件",
@@ -8177,6 +8251,37 @@
     "。"
   ],
   "a697d09d9d25dd04": "就绪",
+  "bba3a820a075dfa5": "在差异面板中查看此模型的更改",
+  "616ecacd66894b84": "选择胜出：提升至侧边栏并归档其他模型",
+  "40cb01930918647b": "选择",
+  "0b427c3b929814c7": "独立到侧边栏的新线程",
+  "08bab03749a24189": "从对比中移除模型",
+  "575b37cfdf44be7f": "差异（当前聚焦模型）",
+  "7dc336383400ee73": "文件（当前聚焦模型）",
+  "96fc85cc6df632eb": "终端（当前聚焦模型）",
+  "0fd47f79e1770a13": "浏览器（当前聚焦模型）",
+  "7aafc6e12e3d1137": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " 就绪"
+  ],
+  "47d185131e7b4785": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 个模型"
+  ],
   "71adc93e24141120": "正在检查…",
   "adb02e7b08c65a4a": "使用 ChatGPT 继续",
   "ad6392ce4488c5dc": "使用现有 CLI",
@@ -12257,6 +12362,7 @@
   "1bc189242bfa159d": "{count, plural, =1 {已取消置顶，} other {已取消置顶 {count} 个，}}",
   "0cb1701d57cffefc": "{count, plural, =1 {已归档，} other {已归档 {count} 个，}}",
   "3cb98bdea58716bf": "{count, plural, =1 {已丢弃，} other {已丢弃 {count} 个，}}",
+  "80804877aaae2929": "已选择，",
   "d941432304b69645": "{seconds} 秒后重启",
   "f511b80e4fa895b8": "正在重启",
   "c85d558b9b692fd1": "正在下载",

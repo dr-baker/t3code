@@ -916,8 +916,8 @@
   "7ac52df3f6b0a072": "{minutes}m",
   "8ebe1f516687cb93": "{hours}h",
   "1c7254ae11bf7cdc": "{days}d",
-  "352655bb7a196642": "{kind, select, sideChat {{need, select, input {Side chat needs input} approval {Side chat needs approval} other {Side chat needs you}}} other {{need, select, input {Subagent needs input} approval {Subagent needs approval} other {Subagent needs you}}}}",
-  "e931fd397ade526b": "{kind, select, sideChat {{need, select, input {{count} side chats need input} approval {{count} side chats need approval} other {{count} side chats need you}}} subagent {{need, select, input {{count} subagents need input} approval {{count} subagents need approval} other {{count} subagents need you}}} other {{need, select, input {{count} threads need input} approval {{count} threads need approval} other {{count} threads need you}}}}",
+  "3aa6b4e41f935356": "{kind, select, compare {{need, select, input {Model needs input} approval {Model needs approval} other {Model needs you}}} sideChat {{need, select, input {Side chat needs input} approval {Side chat needs approval} other {Side chat needs you}}} other {{need, select, input {Subagent needs input} approval {Subagent needs approval} other {Subagent needs you}}}}",
+  "ed668d60137e6139": "{kind, select, compare {{need, select, input {{count} models need input} approval {{count} models need approval} other {{count} models need you}}} sideChat {{need, select, input {{count} side chats need input} approval {{count} side chats need approval} other {{count} side chats need you}}} subagent {{need, select, input {{count} subagents need input} approval {{count} subagents need approval} other {{count} subagents need you}}} other {{need, select, input {{count} threads need input} approval {{count} threads need approval} other {{count} threads need you}}}}",
   "f7b40089dae502b6": "{total, plural, one {{live} of {total} agent working} other {{live} of {total} agents working}}",
   "ba1727ddc7a0a0b6": "{count, plural, one {{count} agent done} other {{count} agents done}}",
   "4dd09c829329a994": "Queued message",
@@ -2920,11 +2920,13 @@
   "158d77e7a872186e": "Unpinned {count, plural, one {{count} thread} other {{count} threads}}",
   "5d38c668c52bc915": "Archived {count, plural, one {{count} thread} other {{count} threads}}",
   "6789de8d4ecec9f8": "Discarded {count, plural, one {{count} draft} other {{count} drafts}}",
+  "58071140c40f39e3": "Picked winner",
   "1a8ee983ab8119c7": "Undid settle of {count, plural, one {{count} thread} other {{count} threads}}",
   "c57355fdd247fcb3": "Undid snooze of {count, plural, one {{count} thread} other {{count} threads}}",
   "711d9195c6ef078d": "Undid unpin of {count, plural, one {{count} thread} other {{count} threads}}",
   "2d8200d842d811b6": "Undid archive of {count, plural, one {{count} thread} other {{count} threads}}",
   "9dd1db0ec5544c22": "Undid discard of {count, plural, one {{count} draft} other {{count} drafts}}",
+  "574e615a8c7e3626": "Restored model comparison",
   "992fa6e20cf2d8dc": "{shortcut} to undo",
   "33b29a0f59128a96": "Undo",
   "18f6f0c65340bd1e": "{summary}, {label}",
@@ -3242,10 +3244,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3257,10 +3256,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -3380,6 +3376,8 @@
   "68a4461e56df0896": "Preparing voice input",
   "4bc6e68c58cbb173": "Still bringing attached context into this message.",
   "62bf4adef45b9830": "Send again once its chip resolves.",
+  "39ffb21d652f3bca": "Broadcast sends text prompts only",
+  "ac0e9f5bfe124c1c": "Send attachments to this model or remove them before broadcasting.",
   "d0e9c30191edf07e": "Replying to {titles}",
   "22182c7abff35fe3": "Replying to",
   "794050bb4d783744": "Cancel reply",
@@ -3495,6 +3493,55 @@
   "890b662798f00182": "No output.",
   "346e42415ac6d374": "Earlier output not shown",
   "1f096fe18e675975": "More composer controls",
+  "9e56f52e8b70439c": "Could not start model comparison.",
+  "42fb701a598181c7": "Some models could not be started",
+  "d400e303d81d89b1": "Send this prompt to all selected models right away, or leave blank to type in each column…",
+  "5027df740d24d066": "Compare models from this turn",
+  "a78a5daf1ceba638": "Fork this conversation into side-by-side model columns under this thread. Pick a winner or pop any branch out whenever you are ready.",
+  "b01b4243c857ff75": [
+    "Choose ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "–",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " models"
+  ],
+  "8d8aabc001c6ffc2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " selected"
+  ],
+  "00bdc155299a3460": "No ready providers found in this environment.",
+  "c0b7320673cee145": "Separate worktree per model",
+  "b232fae7bff7978f": [
+    "Branch each contender from ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " so code edits never collide."
+  ],
+  "dfb9febef4381c63": "First prompt (optional)",
+  "eaebc7e458adf656": [
+    "Compare ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " models"
+  ],
   "c1faef1435412551": "Image attachment",
   "6bf404d068867eba": "Draft attachment may not persist",
   "d34bfcfec9cf90ef": "Preparing",
@@ -3601,6 +3648,9 @@
   "dee2b3b21ed86aa8": "Click to queue, {modifier}-click or {shortcut} to steer",
   "35e0b8f7418b4a86": "Click to queue, {modifier}-click to steer",
   "eed080cf5eb25bfd": "Summarize {tokens} tokens of history, then send",
+  "b235a03e85e3758d": "Send to all {count} models",
+  "a0595175abd21469": "All ({count})",
+  "adc3d8d77277ae32": "Send to all {count} models ({modifier}+Shift+Enter)",
   "e4116d7f64a6f593": "Compact {tokens} tokens of history before sending",
   "d6143c122719b099": "Keep",
   "7335dc479a68818e": "Compact",
@@ -4507,9 +4557,11 @@
   "3c7763243445b28d": "Stop server",
   "991cc9fb37606c91": "(empty response)",
   "36e4b8d2db087296": "Fork from this response",
+  "7ea08d3a7fd778a8": "Compare models from this response",
   "4c31c24e9cbabe31": "{title} fork",
   "c92a0bab54261695": "Reply to this response",
   "f6958f38dc87c712": "Fork from this response",
+  "9d74386859696c7d": "Compare models from this response",
   "72f8e14b1246d224": "Reply to this response",
   "01d7728e893c281d": "Jump to message: {text}",
   "e5428a0daffa236c": "User message",
@@ -5731,6 +5783,27 @@
   "b3a779a7cf9fccab": "Open a chat for this project and try again.",
   "e3796d26e9912913": "The chat isn't ready to accept input right now.",
   "4ff72c2acc7f6656": "Loading…",
+  "69c4909bc8acbb0b": "Inspect this model's changes in the diff panel",
+  "671d1bc91d0ad172": "Pick",
+  "c55aba6a39f4550d": "Pop out as standalone thread",
+  "81ef406031a3e40e": "Remove from comparison",
+  "bb3003e1dbea4853": "Could not send to models",
+  "4b3987b2fbc19e22": "Sent to {sent} of {total} models",
+  "457bb9b856586e01": "Send again to retry only the failed models.",
+  "011457014152c6d9": "Could not pick winner",
+  "876755973abba13e": "Could not undo winner pick",
+  "84eccdaa4d8f3c01": "Could not pop out thread",
+  "74475e2a8549b514": "Popped out to sidebar",
+  "b2be70822d55f16a": "Open",
+  "ce7b0583d0b17907": "Could not remove model",
+  "6b9981ab5c38e22d": "Toggle diff panel for focused model",
+  "577c67a71cc458dd": "Toggle files panel for focused model",
+  "8913bcbb04d23ba2": "Open terminal for focused model",
+  "616f455b68bb880d": "Open browser for focused model",
+  "934fb9d47dfc1ec4": "Model comparison",
+  "e9a978b71bf48101": "Compare models",
+  "cfadc17cd3ded991": "Approval",
+  "25971e402fcc1858": "Input",
   "69858f722a57708c": "Search {projectName} files",
   "e1e1094e43a5f3d7": "{error} Click to retry.",
   "ddb58ada5516a46d": "{projectName} files",
@@ -8167,6 +8240,37 @@
     "."
   ],
   "a697d09d9d25dd04": "Ready",
+  "bba3a820a075dfa5": "Inspect this model's changes in the diff panel",
+  "616ecacd66894b84": "Pick winner: promote to sidebar and settle the others",
+  "40cb01930918647b": "Pick",
+  "0b427c3b929814c7": "Pop out into its own sidebar thread",
+  "08bab03749a24189": "Drop model from comparison",
+  "575b37cfdf44be7f": "Diff (focused model)",
+  "7dc336383400ee73": "Files (focused model)",
+  "96fc85cc6df632eb": "Terminal (focused model)",
+  "0fd47f79e1770a13": "Browser (focused model)",
+  "7aafc6e12e3d1137": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " ready"
+  ],
+  "47d185131e7b4785": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " models"
+  ],
   "71adc93e24141120": "Checking...",
   "adb02e7b08c65a4a": "Continue with ChatGPT",
   "ad6392ce4488c5dc": "Use existing CLI",
@@ -12241,6 +12345,7 @@
   "1bc189242bfa159d": "{count, plural, =1 {Unpinned,} other {Unpinned {count},}}",
   "0cb1701d57cffefc": "{count, plural, =1 {Archived,} other {Archived {count},}}",
   "3cb98bdea58716bf": "{count, plural, =1 {Discarded,} other {Discarded {count},}}",
+  "80804877aaae2929": "Picked,",
   "d941432304b69645": "restarts in {seconds}s",
   "f511b80e4fa895b8": "restarting",
   "c85d558b9b692fd1": "downloading",

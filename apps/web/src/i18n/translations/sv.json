@@ -916,8 +916,8 @@
   "7ac52df3f6b0a072": "{minutes} min",
   "8ebe1f516687cb93": "{hours} h",
   "1c7254ae11bf7cdc": "{days} d",
-  "352655bb7a196642": "{kind, select, sideChat {{need, select, input {Sidochatten behöver indata} approval {Sidochatten behöver godkännande} other {Sidochatten behöver dig}}} other {{need, select, input {Subagenten behöver indata} approval {Subagenten behöver godkännande} other {Subagenten behöver dig}}}}",
-  "e931fd397ade526b": "{kind, select, sideChat {{need, select, input {{count} sidochattar behöver indata} approval {{count} sidochattar behöver godkännande} other {{count} sidochattar behöver dig}}} subagent {{need, select, input {{count} subagenter behöver indata} approval {{count} subagenter behöver godkännande} other {{count} subagenter behöver dig}}} other {{need, select, input {{count} trådar behöver indata} approval {{count} trådar behöver godkännande} other {{count} trådar behöver dig}}}}",
+  "3aa6b4e41f935356": "{kind, select, compare {{need, select, input {Modellen behöver inmatning} approval {Modellen behöver godkännande} other {Modellen behöver dig}}} sideChat {{need, select, input {Sidochatten behöver inmatning} approval {Sidochatten behöver godkännande} other {Sidochatten behöver dig}}} other {{need, select, input {Subagenten behöver inmatning} approval {Subagenten behöver godkännande} other {Subagenten behöver dig}}}}",
+  "ed668d60137e6139": "{kind, select, compare {{need, select, input {{count} modeller behöver inmatning} approval {{count} modeller behöver godkännande} other {{count} modeller behöver dig}}} sideChat {{need, select, input {{count} sidochattar behöver inmatning} approval {{count} sidochattar behöver godkännande} other {{count} sidochattar behöver dig}}} subagent {{need, select, input {{count} subagenter behöver inmatning} approval {{count} subagenter behöver godkännande} other {{count} subagenter behöver dig}}} other {{need, select, input {{count} trådar behöver inmatning} approval {{count} trådar behöver godkännande} other {{count} trådar behöver dig}}}}",
   "f7b40089dae502b6": "{total, plural, one {{live} av {total} agent arbetar} other {{live} av {total} agenter arbetar}}",
   "ba1727ddc7a0a0b6": "{count, plural, one {{count} agent klar} other {{count} agenter klara}}",
   "4dd09c829329a994": "Köat meddelande",
@@ -2920,11 +2920,13 @@
   "158d77e7a872186e": "Lossade {count, plural, one {{count} tråd} other {{count} trådar}}",
   "5d38c668c52bc915": "Arkiverade {count, plural, one {{count} tråd} other {{count} trådar}}",
   "6789de8d4ecec9f8": "Kastade {count, plural, one {{count} utkast} other {{count} utkast}}",
+  "58071140c40f39e3": "Vinnare vald",
   "1a8ee983ab8119c7": "Ångrade markering som klar för {count, plural, one {{count} tråd} other {{count} trådar}}",
   "c57355fdd247fcb3": "Ångrade snooze av {count, plural, one {{count} tråd} other {{count} trådar}}",
   "711d9195c6ef078d": "Ångrade lossning av {count, plural, one {{count} tråd} other {{count} trådar}}",
   "2d8200d842d811b6": "Ångrade arkivering av {count, plural, one {{count} tråd} other {{count} trådar}}",
   "9dd1db0ec5544c22": "Återställde {count, plural, one {{count} utkast} other {{count} utkast}}",
+  "574e615a8c7e3626": "Modelljämförelse återställd",
   "992fa6e20cf2d8dc": "{shortcut} för att ångra",
   "33b29a0f59128a96": "Ångra",
   "18f6f0c65340bd1e": "{summary}, {label}",
@@ -3242,10 +3244,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3257,10 +3256,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -3380,6 +3376,8 @@
   "68a4461e56df0896": "Förbereder röstinmatning",
   "4bc6e68c58cbb173": "Hämtar fortfarande bifogad kontext till det här meddelandet.",
   "62bf4adef45b9830": "Skicka igen när dess etikett har lästs in.",
+  "39ffb21d652f3bca": "Utskick skickar endast textprompter",
+  "ac0e9f5bfe124c1c": "Skicka bilagor till den här modellen eller ta bort dem innan utskick.",
   "d0e9c30191edf07e": "Svarar på {titles}",
   "22182c7abff35fe3": "Svarar på",
   "794050bb4d783744": "Avbryt svar",
@@ -3495,6 +3493,55 @@
   "890b662798f00182": "Inga utdata.",
   "346e42415ac6d374": "Tidigare utdata visas inte",
   "1f096fe18e675975": "Fler kontroller för inmatningsfältet",
+  "9e56f52e8b70439c": "Det gick inte att starta modelljämförelsen.",
+  "42fb701a598181c7": "Vissa modeller kunde inte startas",
+  "d400e303d81d89b1": "Skicka prompten till alla valda modeller direkt, eller lämna tomt för att skriva i varje kolumn…",
+  "5027df740d24d066": "Jämför modeller från det här steget",
+  "a78a5daf1ceba638": "Förgrena konversationen i parallella modellkolumner under den här tråden. Välj en vinnare eller lyft ut valfri gren när du är redo.",
+  "b01b4243c857ff75": [
+    "Välj ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "–",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " modeller"
+  ],
+  "8d8aabc001c6ffc2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " valda"
+  ],
+  "00bdc155299a3460": "Inga redo leverantörer hittades i den här miljön.",
+  "c0b7320673cee145": "Separat worktree per modell",
+  "b232fae7bff7978f": [
+    "Förgrena varje modell från ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " så att kodändringar inte krockar."
+  ],
+  "dfb9febef4381c63": "Första prompt (valfritt)",
+  "eaebc7e458adf656": [
+    "Jämför ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " modeller"
+  ],
   "c1faef1435412551": "Bildbilaga",
   "6bf404d068867eba": "Utkastets bilaga kanske inte sparas",
   "d34bfcfec9cf90ef": "Förbereder",
@@ -3601,6 +3648,9 @@
   "dee2b3b21ed86aa8": "Klicka för att köa, {modifier}-klicka eller {shortcut} för att styra om",
   "35e0b8f7418b4a86": "Klicka för att köa, {modifier}-klicka för att styra om",
   "eed080cf5eb25bfd": "Sammanfatta {tokens} token historik och skicka sedan",
+  "b235a03e85e3758d": "Skicka till alla {count} modeller",
+  "a0595175abd21469": "Alla ({count})",
+  "adc3d8d77277ae32": "Skicka till alla {count} modeller ({modifier}+Shift+Enter)",
   "e4116d7f64a6f593": "Komprimera {tokens} token historik innan du skickar",
   "d6143c122719b099": "Behåll",
   "7335dc479a68818e": "Komprimera",
@@ -4506,9 +4556,11 @@
   "3c7763243445b28d": "Stoppa server",
   "991cc9fb37606c91": "(tomt svar)",
   "36e4b8d2db087296": "Forka från det här svaret",
+  "7ea08d3a7fd778a8": "Jämför modeller från det här svaret",
   "4c31c24e9cbabe31": "Fork av {title}",
   "c92a0bab54261695": "Svara på det här svaret",
   "f6958f38dc87c712": "Forka från det här svaret",
+  "9d74386859696c7d": "Jämför modeller från det här svaret",
   "72f8e14b1246d224": "Svara på det här svaret",
   "01d7728e893c281d": "Hoppa till meddelande: {text}",
   "e5428a0daffa236c": "Användarmeddelande",
@@ -5730,6 +5782,27 @@
   "b3a779a7cf9fccab": "Öppna en chatt för det här projektet och försök igen.",
   "e3796d26e9912913": "Chatten kan inte ta emot inmatning just nu.",
   "4ff72c2acc7f6656": "Läser in…",
+  "69c4909bc8acbb0b": "Granska modellens ändringar i diff-panelen",
+  "671d1bc91d0ad172": "Välj",
+  "c55aba6a39f4550d": "Lyft ut som fristående tråd",
+  "81ef406031a3e40e": "Ta bort från jämförelsen",
+  "bb3003e1dbea4853": "Kunde inte skicka till modeller",
+  "4b3987b2fbc19e22": "Skickat till {sent} av {total} modeller",
+  "457bb9b856586e01": "Skicka igen för att bara försöka igen med de misslyckade modellerna.",
+  "011457014152c6d9": "Kunde inte välja vinnare",
+  "876755973abba13e": "Kunde inte ångra valet av vinnare",
+  "84eccdaa4d8f3c01": "Kunde inte lyfta ut tråden",
+  "74475e2a8549b514": "Utlyft till sidofältet",
+  "b2be70822d55f16a": "Open",
+  "ce7b0583d0b17907": "Kunde inte ta bort modellen",
+  "6b9981ab5c38e22d": "Växla diff-panel för fokuserad modell",
+  "577c67a71cc458dd": "Växla filpanel för fokuserad modell",
+  "8913bcbb04d23ba2": "Öppna terminal för fokuserad modell",
+  "616f455b68bb880d": "Öppna webbläsare för fokuserad modell",
+  "934fb9d47dfc1ec4": "Modelljämförelse",
+  "e9a978b71bf48101": "Jämför modeller",
+  "cfadc17cd3ded991": "Godkännande",
+  "25971e402fcc1858": "Inmatning",
   "69858f722a57708c": "Sök filer i {projectName}",
   "e1e1094e43a5f3d7": "{error} Klicka för att försöka igen.",
   "ddb58ada5516a46d": "Filer i {projectName}",
@@ -8166,6 +8239,37 @@
     "."
   ],
   "a697d09d9d25dd04": "Redo",
+  "bba3a820a075dfa5": "Granska modellens ändringar i diff-panelen",
+  "616ecacd66894b84": "Välj vinnare: lyft till sidofältet och avsluta övriga",
+  "40cb01930918647b": "Välj",
+  "0b427c3b929814c7": "Lyft ut till en egen tråd i sidofältet",
+  "08bab03749a24189": "Ta bort modell från jämförelsen",
+  "575b37cfdf44be7f": "Diff (fokuserad modell)",
+  "7dc336383400ee73": "Filer (fokuserad modell)",
+  "96fc85cc6df632eb": "Terminal (fokuserad modell)",
+  "0fd47f79e1770a13": "Webbläsare (fokuserad modell)",
+  "7aafc6e12e3d1137": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " redo"
+  ],
+  "47d185131e7b4785": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " modeller"
+  ],
   "71adc93e24141120": "Kontrollerar...",
   "adb02e7b08c65a4a": "Fortsätt med ChatGPT",
   "ad6392ce4488c5dc": "Använd befintligt CLI",
@@ -12240,6 +12344,7 @@
   "1bc189242bfa159d": "{count, plural, =1 {Lossad,} other {Lossade {count},}}",
   "0cb1701d57cffefc": "{count, plural, =1 {Arkiverad,} other {Arkiverade {count},}}",
   "3cb98bdea58716bf": "{count, plural, =1 {Kastad,} other {Kastade {count},}}",
+  "80804877aaae2929": "Vald,",
   "d941432304b69645": "startar om om {seconds} s",
   "f511b80e4fa895b8": "startar om",
   "c85d558b9b692fd1": "laddar ned",
