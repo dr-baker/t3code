@@ -219,6 +219,32 @@ function withoutUnknownSecretProviderConfigs(
   ) as ServerSettings["secretProviders"];
 }
 
+const withoutRewriteSeatId = ({
+  seatId: _seatId,
+  ...seat
+}: ServerSettings["rewriteCouncil"][number]) => seat;
+
+function preserveRewriteSeatIds(
+  current: ServerSettings["rewriteCouncil"],
+  updated: ServerSettings["rewriteCouncil"],
+) {
+  if (Equal.equals(current.map(withoutRewriteSeatId), updated)) return current;
+  const usedIds = new Set(updated.flatMap((seat) => (seat.seatId ? [seat.seatId] : [])));
+  return updated.map((seat) => {
+    if (seat.seatId || updated.filter((entry) => Equal.equals(entry, seat)).length > 1) return seat;
+    const matches = current.filter(
+      (prior) =>
+        prior.seatId &&
+        !usedIds.has(prior.seatId) &&
+        Equal.equals(withoutRewriteSeatId(prior), seat),
+    );
+    const seatId = matches.length === 1 ? matches[0]?.seatId : undefined;
+    if (seatId === undefined) return seat;
+    usedIds.add(seatId);
+    return { ...seat, seatId };
+  });
+}
+
 function rewriteCouncilWriteError(
   current: ServerSettings,
   patch: ServerSettingsPatch,
@@ -227,12 +253,19 @@ function rewriteCouncilWriteError(
   const council = patch.rewriteCouncil;
   if (council === undefined) return undefined;
   if ("expected" in council) {
-    if (!Equal.equals(current.rewriteCouncil, council.expected)) {
+    const expected = council.expected;
+    const actual = expected.some((seat) => seat.seatId !== undefined)
+      ? current.rewriteCouncil
+      : current.rewriteCouncil.map(withoutRewriteSeatId);
+    if (!Equal.equals(actual, expected)) {
       return new ServerSettingsError({ settingsPath, operation: "rewrite-council-conflict" });
     }
   } else if (
     current.rewriteCouncil.some((entry) => entry.prompt !== undefined) &&
-    !Equal.equals(current.rewriteCouncil, council)
+    !Equal.equals(
+      current.rewriteCouncil.map(withoutRewriteSeatId),
+      council.map(withoutRewriteSeatId),
+    )
   ) {
     return new ServerSettingsError({ settingsPath, operation: "rewrite-council-client-outdated" });
   }
@@ -1466,13 +1499,23 @@ const make = Effect.gen(function* () {
           current,
           withEchoedSecretReferences(current, yield* update(current)),
         );
+        const identified =
+          patch.rewriteCouncil === undefined
+            ? updated
+            : {
+                ...updated,
+                rewriteCouncil: preserveRewriteSeatIds(
+                  current.rewriteCouncil,
+                  updated.rewriteCouncil,
+                ),
+              };
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const council = patch.rewriteCouncil;
         const policyPatch =
           council && "expected" in council ? { ...patch, rewriteCouncil: council.entries } : patch;
         const vetted = managed.vetWrite(
           current,
-          yield* normalizeServerSettings(updated),
+          yield* normalizeServerSettings(identified),
           policyPatch,
         );
         if (vetted._tag === "Locked") {

@@ -3,6 +3,7 @@ import {
   DEFAULT_REWRITE_PROMPT_SETTINGS,
   REWRITE_PROMPT_MAX_LENGTH,
   isManagedSettingPath,
+  readCustomRewritePrompt,
   resolveRewritePrompt,
   selectRewritePromptMode,
   type EnvironmentId,
@@ -18,6 +19,7 @@ import {
 import { T, useGT } from "gt-react";
 import { FilePenLineIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState, type Dispatch, type SetStateAction } from "react";
+import { randomUUID } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import {
   providerInstanceEntriesFor,
@@ -65,6 +67,7 @@ export function RewriteCouncilSettings({
   const disabled = multipleEnvironments || !canWrite;
   const config = environment?.serverConfig;
   const supportsPrompts = config?.environment.capabilities.rewritePrompts === true;
+  const supportsSeatIds = config?.environment.capabilities.rewriteCouncilSeatIds === true;
   const promptDisabled =
     disabled || isManagedSettingPath(config?.managedPolicy ?? undefined, "rewritePrompt");
   const councilDisabled =
@@ -74,9 +77,11 @@ export function RewriteCouncilSettings({
   const disabledReason = useScopedModelDisabledReason(settings, entries);
   const { rewriteCouncil: council, rewritePrompt } = settings;
   const seats = rewriteCouncilSeats(council);
+  const identifiedCouncil = seats.map(({ selection, key }) =>
+    supportsSeatIds ? { ...selection, seatId: key } : selection,
+  );
   const councilPrompt = resolveRewritePrompt(rewritePrompt);
-  const usesSharedCustom =
-    rewritePrompt.mode === "custom" && rewritePrompt.customInstructions.trim().length > 0;
+  const usesSharedCustom = readCustomRewritePrompt(rewritePrompt) !== undefined;
   const inheritedLabel = usesSharedCustom ? gt("Shared prompt") : gt("Built-in prompt");
   const loadBuiltIn = gt("Load built-in text");
   const loadInherited = usesSharedCustom ? gt("Load shared text") : loadBuiltIn;
@@ -99,13 +104,16 @@ export function RewriteCouncilSettings({
   };
   const replace = (index: number, selection: RewriteCouncilEntry, onFailed?: () => void) =>
     save(
-      council.map((seat, i) => (i === index ? selection : seat)),
+      identifiedCouncil.map((seat, i) =>
+        i === index ? { ...selection, ...(seat.seatId ? { seatId: seat.seatId } : {}) } : seat,
+      ),
       onFailed,
     );
   return (
     <SettingsSection title={gt("Rewrites")}>
       <SettingsRow
         serverScoped
+        allowReadOnlyChildren
         settingKeys={["rewriteCouncil"]}
         mixed={mixed}
         status={
@@ -127,7 +135,12 @@ export function RewriteCouncilSettings({
             variant="outline"
             disabled={councilDisabled || !defaultSelection}
             onClick={() =>
-              !councilDisabled && defaultSelection && save([...council, defaultSelection])
+              !councilDisabled &&
+              defaultSelection &&
+              save([
+                ...identifiedCouncil,
+                supportsSeatIds ? { ...defaultSelection, seatId: randomUUID() } : defaultSelection,
+              ])
             }
           >
             <PlusIcon />
@@ -211,7 +224,7 @@ export function RewriteCouncilSettings({
                       size="icon-xs"
                       disabled={councilDisabled}
                       aria-label={gt("Remove {model} from council", { model })}
-                      onClick={() => save(council.filter((_, i) => i !== index))}
+                      onClick={() => save(identifiedCouncil.filter((_, i) => i !== index))}
                     >
                       <XIcon />
                     </Button>
@@ -223,25 +236,7 @@ export function RewriteCouncilSettings({
         ) : null}
       </SettingsRow>
       {supportsPrompts && !multipleEnvironments ? (
-        <SettingsRow
-          serverScoped
-          settingKeys={["rewritePrompt"]}
-          title={inheritedLabel}
-          description={gt("Council members use this by default.")}
-          control={
-            <RewritePromptModeSelect
-              label={inheritedLabel}
-              defaultLabel={gt("Built-in")}
-              {...sharedPrompt}
-            />
-          }
-        >
-          {rewritePrompt.mode === "custom" ? (
-            <div className="mt-3 max-w-2xl pb-3.5">
-              <SharedRewritePromptEditor key={environmentId} {...sharedPrompt} />
-            </div>
-          ) : null}
-        </SettingsRow>
+        <SharedRewritePromptEditor key={environmentId} label={inheritedLabel} {...sharedPrompt} />
       ) : null}
     </SettingsSection>
   );
@@ -254,7 +249,14 @@ function RewritePromptModeSelect({
   fallback,
   disabled,
   onSave,
-}: RewritePromptControl & { label: string; defaultLabel: string }) {
+  draft,
+  setDraft,
+}: RewritePromptControl & {
+  label: string;
+  defaultLabel: string;
+  draft: string | null;
+  setDraft: Dispatch<SetStateAction<string | null>>;
+}) {
   const gt = useGT();
   const { mode } = prompt;
   return (
@@ -263,7 +265,10 @@ function RewritePromptModeSelect({
       disabled={disabled}
       onValueChange={(value) => {
         if (value === "default" || value === "custom") {
-          onSave(selectRewritePromptMode(prompt, value, fallback));
+          setDraft(null);
+          onSave(selectRewritePromptMode(prompt, value, fallback), () =>
+            setDraft((current) => current ?? draft),
+          );
         }
       }}
     >
@@ -280,9 +285,35 @@ function RewritePromptModeSelect({
   );
 }
 
-function SharedRewritePromptEditor(control: RewritePromptControl) {
+function SharedRewritePromptEditor({
+  label,
+  ...control
+}: RewritePromptControl & { label: string }) {
+  const gt = useGT();
   const [draft, setDraft] = useState<string | null>(null);
-  return <RewritePromptEditor {...control} draft={draft} setDraft={setDraft} />;
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["rewritePrompt"]}
+      title={label}
+      description={gt("Council members use this by default.")}
+      control={
+        <RewritePromptModeSelect
+          label={label}
+          defaultLabel={gt("Built-in")}
+          draft={draft}
+          setDraft={setDraft}
+          {...control}
+        />
+      }
+    >
+      {control.prompt.mode === "custom" ? (
+        <div className="mt-3 max-w-2xl pb-3.5">
+          <RewritePromptEditor {...control} draft={draft} setDraft={setDraft} />
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
 }
 
 function RewritePromptEditor({
@@ -320,7 +351,7 @@ function RewritePromptEditor({
         maxLength={REWRITE_PROMPT_MAX_LENGTH}
         value={draft ?? value}
         placeholder={fallback}
-        disabled={disabled}
+        readOnly={disabled}
         onChange={(event) => setDraft(event.target.value)}
       />
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -353,12 +384,12 @@ function CouncilEntryPrompt({
   ...control
 }: RewritePromptControl & { model: string; inheritedLabel: string }) {
   const gt = useGT();
-  const { prompt, fallback, disabled } = control;
+  const { prompt, fallback } = control;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const custom = prompt.mode === "custom";
-  if (!custom && draft !== null) setDraft(null);
-  const source = custom ? gt("Custom prompt") : inheritedLabel;
+  const source =
+    readCustomRewritePrompt(prompt) === undefined ? inheritedLabel : gt("Custom prompt");
   const unsaved =
     !open && custom && draft !== null && draft.trim() !== prompt.customInstructions.trim()
       ? gt("Unsaved")
@@ -371,17 +402,16 @@ function CouncilEntryPrompt({
           model,
           source: unsaved ? `${source}, ${unsaved}` : source,
         })}
-        disabled={disabled}
       >
         <FilePenLineIcon />
-        {unsaved ? gt("Custom") : source}
+        {unsaved && source !== inheritedLabel ? gt("Custom") : source}
         {unsaved ? (
           <span className="text-warning-foreground" aria-hidden>
             {unsaved}
           </span>
         ) : null}
       </PopoverTrigger>
-      <PopoverPopup width="lg" side="top" align="end" keepMounted>
+      <PopoverPopup width="lg" side="top" align="end">
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <PopoverTitle>{gt("Rewrite prompt for {model}", { model })}</PopoverTitle>
@@ -389,6 +419,8 @@ function CouncilEntryPrompt({
               <RewritePromptModeSelect
                 label={gt("Prompt source")}
                 defaultLabel={inheritedLabel}
+                draft={draft}
+                setDraft={setDraft}
                 {...control}
               />
             </div>
