@@ -193,7 +193,6 @@ export const layer: Layer.Layer<
         );
         return target === null ? [] : [{ scope: repository, checkpoint: target }];
       });
-      // Changed by a discarded run, with no snapshot of how it was before: left as it is.
       const unrestorable = repositories.filter(
         (repository) =>
           !repositoryTargets.some((target) => target.scope.id === repository.id) &&

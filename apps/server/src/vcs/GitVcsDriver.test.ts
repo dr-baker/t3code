@@ -392,7 +392,6 @@ it.effect("checks checkpoint restore deltas without changing the index or workin
     yield* git(["sparse-checkout", "set", "/*", "!/docs/"]);
     yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
     assert.isFalse(yield* delta);
-    // Keeps Git from clearing the bit on files that are present.
     yield* git(["config", "sparse.expectFilesOutsideOfPatterns", "true"]);
     yield* git(["update-index", "--skip-worktree", "file.txt"]);
     assert.isTrue(yield* delta);
