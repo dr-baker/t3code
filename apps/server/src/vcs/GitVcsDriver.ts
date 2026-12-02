@@ -1129,8 +1129,16 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   const listSubmodules = Effect.fn("GitVcsDriver.listSubmodules")(function* (cwd: string) {
     const result = yield* execute({
       operation: "GitVcsDriver.checkpoints.listSubmodules",
+      env: { GIT_OPTIONAL_LOCKS: "0" },
       cwd,
-      args: ["submodule", "foreach", "--quiet", 'printf "%s\\0" "$displaypath"'],
+      args: [
+        "-c",
+        "core.fsmonitor=false",
+        "submodule",
+        "foreach",
+        "--quiet",
+        'printf "%s\\0" "$displaypath"',
+      ],
     });
     return result.stdout
       .split("\0")
@@ -1270,6 +1278,73 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     return flagged;
   });
   const captureIndexes = CheckpointCaptureIndex.make(execute, fileSystem, path);
+
+  const scanFlaggedIndexEntries = Effect.fn("GitVcsDriver.scanFlaggedIndexEntries")(function* (
+    cwd: string,
+    scope: ReadonlyArray<string>,
+    operation: string,
+    maxSkipPaths?: number,
+  ) {
+    let assumeUnchanged = false;
+    let overflowed = false;
+    const skipWorktree: string[] = [];
+    let recordStart = true;
+    let keepSkipPath = false;
+    let record: Uint8Array[] = [];
+    yield* vcsProcess.run({
+      operation,
+      command: "git",
+      cwd,
+      args: [
+        "-c",
+        "core.fsmonitor=false",
+        "ls-files",
+        "--full-name",
+        "--sparse",
+        "-v",
+        "-z",
+        "--",
+        ...scope,
+      ],
+      env: { GIT_OPTIONAL_LOCKS: "0" },
+      maxOutputBytes: 1,
+      outputMode: "truncate",
+      onStdoutChunk: (chunk) => {
+        let start = 0;
+        while (start < chunk.length) {
+          const end = chunk.indexOf(0, start);
+          if (recordStart) {
+            const tag = chunk[start]!;
+            if (tag >= 97 && tag <= 122) assumeUnchanged = true;
+            keepSkipPath = tag === 83 || tag === 115;
+            record = [];
+          }
+          if (keepSkipPath && (maxSkipPaths === undefined || !overflowed)) {
+            record.push(
+              NodeBuffer.Buffer.from(chunk.subarray(start, end === -1 ? undefined : end)),
+            );
+            if (end !== -1) {
+              const entry = NodeBuffer.Buffer.concat(record).subarray(2);
+              record = [];
+              if (entry.at(-1) !== 47) {
+                if (!NodeBuffer.isUtf8(entry)) {
+                  overflowed = true;
+                } else if (maxSkipPaths !== undefined && skipWorktree.length >= maxSkipPaths) {
+                  overflowed = true;
+                } else {
+                  skipWorktree.push(entry.toString("utf8"));
+                }
+              }
+            }
+          }
+          recordStart = end !== -1;
+          if (!recordStart) break;
+          start = end + 1;
+        }
+      },
+    });
+    return { assumeUnchanged, skipWorktree, overflowed };
+  });
 
   type CaptureInput = VcsDriver.VcsCaptureCheckpointInput & { readonly rebuildIndex?: true };
   // Annotated: the body captures submodules through `checkpoints`, which closes the inference loop.
@@ -2271,6 +2346,199 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       );
     }),
 
+    checkpointRestoreDelta: Effect.fn("GitVcsDriver.checkpoints.checkpointRestoreDelta")(function* (
+      input,
+    ) {
+      const { cwd, checkpointRef } = input;
+      const commit = yield* resolveCheckpointCommit(cwd, checkpointRef);
+      if (commit === null) return null;
+      const operation = "GitVcsDriver.checkpoints.checkpointRestoreDelta";
+      const scope = [".", ...excludedPathspecs(input.excludePaths)];
+      const filterOverrides: string[] = [];
+      const read = (
+        args: ReadonlyArray<string>,
+        options?: Pick<
+          VcsProcess.VcsProcessInput,
+          "stdin" | "maxOutputBytes" | "allowNonZeroExit" | "onStdoutChunk" | "env"
+        >,
+      ) =>
+        vcsProcess.run({
+          command: "git",
+          operation,
+          cwd,
+          args: ["-c", "core.fsmonitor=false", ...filterOverrides, ...args],
+          maxOutputBytes: 64 * 1024,
+          outputMode: "truncate",
+          ...options,
+          env: { LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0", ...options?.env },
+        });
+      const externalFilters = yield* read(
+        [
+          "config",
+          "--null",
+          "--name-only",
+          "--get-regexp",
+          "^filter\\..*\\.(clean|smudge|process|required)$",
+        ],
+        { maxOutputBytes: 4 * 1024, allowNonZeroExit: true },
+      );
+      if (
+        externalFilters.stdoutTruncated ||
+        externalFilters.stdoutInvalidUtf8 ||
+        externalFilters.exitCode > 1
+      )
+        return true;
+      for (const key of new Set(externalFilters.stdout.split("\0").filter(Boolean))) {
+        if (!/^filter\.[\w./-]+\.(clean|smudge|process|required)$/.test(key)) return true;
+        filterOverrides.push("-c", key + (key.endsWith(".required") ? "=false" : "="));
+      }
+
+      const staged = yield* read(
+        [
+          "diff",
+          "--cached",
+          "--name-only",
+          "--ita-visible-in-index",
+          "--ignore-submodules=none",
+          "--",
+          ...scope,
+        ],
+        { maxOutputBytes: 4 * 1024 },
+      );
+      if (staged.stdoutTruncated || staged.stdout.length > 0) return true;
+
+      const flags = yield* scanFlaggedIndexEntries(cwd, scope, operation, 1_024);
+      if (flags.assumeUnchanged || flags.overflowed) return true;
+      if (flags.skipWorktree.length > 0) {
+        const sparseConfig = yield* read(["config", "--bool", "core.sparseCheckout"], {
+          maxOutputBytes: 64,
+          allowNonZeroExit: true,
+        });
+        if (sparseConfig.stdout.trim() !== "true") return true;
+        const rulesInput = `${flags.skipWorktree.join("\0")}\0`;
+        const rules = yield* read(["sparse-checkout", "check-rules", "-z"], {
+          stdin: rulesInput,
+          maxOutputBytes: 4 * 1024,
+        });
+        if (rules.stdoutTruncated || rules.stdout.length > 0) return true;
+      }
+      const diff = yield* read([
+        "-c",
+        "diff.autoRefreshIndex=false",
+        "diff",
+        "--raw",
+        "--no-ext-diff",
+        "--no-renames",
+        "--relative",
+        "--no-abbrev",
+        "-z",
+        "--ignore-submodules=dirty",
+        commit,
+        "--",
+        ...scope,
+      ]);
+      if (diff.stdoutTruncated || diff.stdoutInvalidUtf8 || diff.stderr.length > 0) return true;
+      const fields = diff.stdout.split("\0");
+      let hasCheckpointedUntrackedFiles = false;
+      for (let index = 0; index + 1 < fields.length; index += 2) {
+        const [mode, newMode, oid, newOid, status] = fields[index]!.slice(1).split(" ");
+        const name = fields[index + 1]!;
+        if (status === "M" && mode === "160000" && newMode === "160000") {
+          const recurse = yield* read(["config", "--bool", "submodule.recurse"], {
+            allowNonZeroExit: true,
+          });
+          if (recurse.stdout.trim() === "true") return true;
+          continue;
+        }
+        const statDirty = status === "M" && mode === newMode && /^0+$/.test(newOid ?? "");
+        if ((!statDirty && status !== "D") || name.includes("\uFFFD")) return true;
+        const absolute = path.join(cwd, name);
+        const stat = yield* fileSystem.lstat(absolute).pipe(Effect.option);
+        if (Option.isNone(stat)) return true;
+        if (mode === "160000" && stat.value.type === "Directory") {
+          if ((yield* resolveHeadCommit(absolute)) !== oid) return true;
+        } else {
+          const symlink = mode === "120000" && stat.value.type === "SymbolicLink";
+          if (
+            !symlink &&
+            (stat.value.type !== "File" ||
+              (mode !== "100644" && mode !== "100755") ||
+              Number(stat.value.size) > 2 * 1024 * 1024 ||
+              (hostPlatform !== "win32" &&
+                ((stat.value.mode & 0o100) !== 0) !== (mode === "100755")))
+          )
+            return true;
+          if (!symlink && filterOverrides.length > 0) {
+            const attrs = yield* read(["check-attr", "--all", "-z", "--", name]);
+            if (
+              attrs.stdoutTruncated ||
+              attrs.stdoutInvalidUtf8 ||
+              attrs.stdout.split("\0").some((field, i) => i % 3 === 1 && field === "filter")
+            )
+              return true;
+          }
+          const bytes = symlink
+            ? yield* fileSystem.readLink(absolute).pipe(
+                Effect.map((link) =>
+                  link.includes("\uFFFD") ? null : NodeBuffer.Buffer.from(link),
+                ),
+                Effect.orElseSucceed(() => null),
+              )
+            : yield* fileSystem.readFile(absolute).pipe(Effect.orElseSucceed(() => null));
+          if (bytes === null) return true;
+          let offset = 0;
+          let matches = true;
+          yield* read(["cat-file", symlink ? "blob" : "--filters", `${commit}:./${name}`], {
+            maxOutputBytes: 1,
+            onStdoutChunk(chunk) {
+              matches &&=
+                NodeBuffer.Buffer.compare(chunk, bytes.subarray(offset, offset + chunk.length)) ===
+                0;
+              offset += chunk.length;
+            },
+          });
+          if (!matches || offset !== bytes.length) return true;
+        }
+        hasCheckpointedUntrackedFiles ||= status === "D";
+      }
+      let cleanEnv: NodeJS.ProcessEnv = {};
+      if (hasCheckpointedUntrackedFiles) {
+        const directory = yield* fileSystem
+          .makeTempDirectoryScoped()
+          .pipe(Effect.orElseSucceed(() => null));
+        if (directory === null) return true;
+        cleanEnv = { GIT_INDEX_FILE: path.join(directory, "index") };
+        yield* read(
+          [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.splitIndex=false",
+            "-c",
+            "core.sparseCheckout=false",
+            "read-tree",
+            commit,
+          ],
+          { env: cleanEnv },
+        );
+      }
+      const clean = yield* read(["clean", "-nd", "--", ...scope], { env: cleanEnv });
+      if (clean.stdoutTruncated || clean.stderr.length > 0 || /^Would remove /m.test(clean.stdout))
+        return true;
+      const hasDotGit = yield* fileSystem
+        .exists(path.join(cwd, ".git"))
+        .pipe(Effect.orElseSucceed(() => false));
+      const hasGitmodules = yield* fileSystem
+        .exists(path.join(cwd, ".gitmodules"))
+        .pipe(Effect.orElseSucceed(() => true));
+      if (hasDotGit && !hasGitmodules) return false;
+      for (const submodule of yield* listSubmodules(cwd)) {
+        if (yield* checkpoints.checkpointRestoreDelta({ cwd: submodule, checkpointRef }))
+          return true;
+      }
+      return false;
+    }, Effect.scoped),
+
     restoreCheckpoint: Effect.fn("GitVcsDriver.checkpoints.restoreCheckpoint")(function* (input) {
       const operation = "GitVcsDriver.checkpoints.restoreCheckpoint";
 
@@ -2350,42 +2618,11 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         if (sparseCheckout) {
           // Sparse exclusions stay excluded; only skip-worktree paths the rules select are manual.
           const manual = yield* Effect.gen(function* () {
-            const skipped: string[] = [];
-            let recordStart = true;
-            let keep = false;
-            let record: Uint8Array[] = [];
-            yield* vcsProcess.run({
+            const { skipWorktree: skipped } = yield* scanFlaggedIndexEntries(
+              input.cwd,
+              scope,
               operation,
-              command: "git",
-              cwd: input.cwd,
-              args: ["ls-files", "--full-name", "--sparse", "-v", "-z", "--", ...scope],
-              maxOutputBytes: 4_096,
-              outputMode: "truncate",
-              // The index can be huge; keep only the "S "/"s " records of the NUL-delimited list.
-              onStdoutChunk: (chunk) => {
-                let start = 0;
-                while (start < chunk.length) {
-                  const end = chunk.indexOf(0, start);
-                  if (recordStart) {
-                    keep = chunk[start] === 83 || chunk[start] === 115;
-                    record = [];
-                  }
-                  if (keep) {
-                    record.push(Buffer.from(chunk.subarray(start, end === -1 ? undefined : end)));
-                    if (end !== -1) {
-                      const entry = Buffer.concat(record).subarray(2);
-                      record = [];
-                      // Sparse directory entries are exclusions; stdin cannot carry non-UTF-8.
-                      if (entry.at(-1) !== 47 && NodeBuffer.isUtf8(entry))
-                        skipped.push(entry.toString("utf8"));
-                    }
-                  }
-                  recordStart = end !== -1;
-                  if (!recordStart) break;
-                  start = end + 1;
-                }
-              },
-            });
+            );
             if (skipped.length === 0) return skipped;
             const stdin = skipped.join("\0") + "\0";
             // check-rules echoes a subset of its input, so the input size bounds its output.

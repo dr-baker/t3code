@@ -95,6 +95,8 @@ export class CheckpointStore extends Context.Service<
 
     readonly copyCheckpointRef: VcsCheckpointOps["copyCheckpointRef"];
 
+    readonly checkpointRestoreDelta: VcsCheckpointOps["checkpointRestoreDelta"];
+
     readonly restoreCheckpoint: (
       input: RestoreCheckpointInput,
     ) => Effect.Effect<boolean, CheckpointStoreError>;
@@ -204,6 +206,10 @@ export const make = Effect.gen(function* () {
     captureHeadCheckpoint,
     hasCheckpointRef,
     copyCheckpointRef,
+    checkpointRestoreDelta: Effect.fn("CheckpointStore.checkpointRestoreDelta")(function* (input) {
+      const checkpoints = yield* resolveCheckpoints(input.cwd);
+      return yield* checkpoints.checkpointRestoreDelta(input);
+    }),
     restoreCheckpoint,
     diffCheckpoints,
     listAuthoredPaths,

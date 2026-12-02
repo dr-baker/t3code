@@ -2,6 +2,11 @@ import {
   CheckpointId,
   CheckpointScopeId,
   type CommandId,
+  type OrchestrationV2Checkpoint,
+  type OrchestrationV2CheckpointScope,
+  type ProjectId,
+  type RunId,
+  type OrchestrationV2RpcSchemas,
   latestProviderTurnForAttempt,
   type OrchestrationV2DomainEvent,
   ProviderThreadId,
@@ -51,6 +56,7 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
     reason: Schema.Literals([
       "rollback-target-invalid",
       "active-provider-changed",
+      "thread-advanced",
       "provider-turn-unavailable",
       "unexpected-failure",
       "shared-workspace",
@@ -65,6 +71,8 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
     switch (this.reason) {
       case "rollback-target-invalid":
         return `Rollback target ${this.checkpointId} for provider thread ${this.providerThreadId} on thread ${this.threadId} is incomplete or invalid.`;
+      case "thread-advanced":
+        return "The thread received another run before rewind.";
       case "active-provider-changed":
         return `Active provider changed before rollback target ${this.checkpointId} could execute on thread ${this.threadId}.`;
       case "provider-turn-unavailable":
@@ -88,6 +96,7 @@ const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingErro
  * output, so they fall back to the generic message.
  */
 export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionError): string {
+  if (error.reason === "thread-advanced") return error.message;
   if (isRuntimePolicyAboveCeilingError(error.cause)) return error.cause.message;
   const restoreCause = isCheckpointRestoreError(error.cause) ? error.cause.cause : undefined;
   return isVcsProcessExitError(restoreCause) && restoreCause.detail === GIT_INDEX_LOCKED_DETAIL
@@ -96,11 +105,15 @@ export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionE
 }
 
 export interface CheckpointRollbackServiceV2Shape {
+  readonly previewRewind: (
+    input: typeof OrchestrationV2RpcSchemas.getCheckpointRewindPreview.input.Type,
+  ) => Effect.Effect<typeof OrchestrationV2RpcSchemas.getCheckpointRewindPreview.output.Type>;
   readonly execute: (input: {
     readonly threadId: ThreadId;
     readonly providerThreadId: ProviderThreadId;
     readonly checkpointId: CheckpointId;
     readonly scopeId: CheckpointScopeId;
+    readonly expectedLatestRunId?: RunId;
     readonly restoreFiles?: boolean;
     /** The rewind command: names the request when repositories are reported as left unrestored. */
     readonly requestId?: CommandId;
@@ -146,11 +159,137 @@ export const layer: Layer.Layer<
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
+    const restorePlan = Effect.fn("orchestrationV2.checkpointRollback.restorePlan")(function* ({
+      scope,
+      checkpoint,
+      thread,
+      includeRepositories,
+      recordedCheckpoints,
+    }: {
+      readonly scope: OrchestrationV2CheckpointScope;
+      readonly checkpoint: OrchestrationV2Checkpoint;
+      readonly thread: { readonly projectId: ProjectId; readonly worktreePath: string | null };
+      readonly includeRepositories: boolean;
+      readonly recordedCheckpoints?: ReadonlyArray<OrchestrationV2Checkpoint>;
+    }) {
+      const repositories = includeRepositories
+        ? yield* checkpoints.repositoryScopesIfReadable({
+            rootScope: scope,
+            projectId: thread.projectId,
+            worktreePath: thread.worktreePath,
+          })
+        : [];
+      if (repositories === null) return null;
+      const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
+      const recorded =
+        repositories.length === 0
+          ? []
+          : (recordedCheckpoints ??
+            (yield* projections.getCheckpointContext(scope.threadId)).checkpoints);
+      const repositoryTargets = repositories.flatMap((repository) => {
+        const target = repositoryRewindCheckpoint(
+          recorded.filter((candidate) => candidate.scopeId === repository.id),
+          targetOrdinal,
+        );
+        return target === null ? [] : [{ scope: repository, checkpoint: target }];
+      });
+      const unrestorable = repositories.filter(
+        (repository) =>
+          !repositoryTargets.some((target) => target.scope.id === repository.id) &&
+          recorded.some(
+            (candidate) =>
+              candidate.scopeId === repository.id &&
+              candidate.status !== "stale" &&
+              candidate.ordinalWithinScope > targetOrdinal &&
+              (candidate.status === "ready" || candidate.runId !== null),
+          ),
+      );
+      const restoreTargets = [
+        ...(checkpoint.status === "ready" ? [{ scope, checkpoint }] : []),
+        ...repositoryTargets,
+      ];
+      return { restoreTargets, repositories, unrestorable };
+    });
+
+    const previewRewind = Effect.fn("orchestrationV2.checkpointRollback.previewRewind")(
+      function* (input: typeof OrchestrationV2RpcSchemas.getCheckpointRewindPreview.input.Type) {
+        const {
+          thread,
+          runs,
+          checkpoints: recorded,
+          checkpointScopes,
+        } = yield* projections.getThreadRecords(
+          input.threadId,
+          ["runs", "checkpoints", "checkpointScopes"],
+          { latestRunLimit: 1 },
+        );
+        const latestRunId = runs.at(-1)?.id;
+        if (latestRunId === undefined) return "confirm" as const;
+        const keepFiles = { latestRunId };
+        if (thread.worktreePath === null) return keepFiles;
+        const checkpoint = recorded.find((candidate) => candidate.id === input.checkpointId);
+        const scope = checkpointScopes.find((candidate) => candidate.id === input.scopeId);
+        if (
+          !scope ||
+          !checkpoint ||
+          scope.id !== checkpoint.scopeId ||
+          typeof scope.repositoryPath === "string"
+        )
+          return "confirm" as const;
+        const folder = yield* taskFolders.find(thread.worktreePath);
+        if (
+          checkpoint.status !== "ready" &&
+          !(checkpoint.status === "missing" && folder?.projectIsWorktree === false)
+        )
+          return keepFiles;
+        const isolated = isCheckpointRestoreIsolated(thread, scope, folder, {
+          fileSystem,
+          projections,
+          projects,
+          path,
+        });
+        const plan = yield* restorePlan({
+          scope,
+          checkpoint,
+          thread,
+          includeRepositories: folder !== null,
+          recordedCheckpoints: recorded,
+        });
+        if (plan === null || plan.unrestorable.length > 0) return "confirm" as const;
+        if (plan.restoreTargets.length === 0) return keepFiles;
+        const nested = yield* checkpoints.nestedScopePaths([scope, ...plan.repositories]);
+        for (const target of plan.restoreTargets) {
+          const folderExists = yield* fileSystem.exists(target.scope.cwd);
+          if (
+            !folderExists ||
+            (target.scope.id === scope.id &&
+              target.scope.cwd === thread.worktreePath &&
+              !(yield* fileSystem.exists(path.join(target.scope.cwd, ".git"))) &&
+              (yield* isManagedWorktreePath(target.scope.cwd)))
+          ) {
+            return (yield* isolated) ? ("confirm" as const) : keepFiles;
+          }
+          const excludePaths = nested.get(target.scope.id);
+          const delta = yield* checkpoints.checkpointRestoreDelta({
+            cwd: target.scope.cwd,
+            checkpointRef: target.checkpoint.ref,
+            ...(excludePaths === undefined ? {} : { excludePaths }),
+          });
+          if (delta === null) return "confirm" as const;
+          if (delta) return (yield* isolated) ? ("confirm" as const) : keepFiles;
+        }
+        return keepFiles;
+      },
+      Effect.timeout("500 millis"),
+      Effect.orElseSucceed(() => "confirm" as const),
+    );
+
     const execute = Effect.fn("orchestrationV2.checkpointRollback.execute")(function* (input: {
       readonly threadId: ThreadId;
       readonly providerThreadId: ProviderThreadId;
       readonly checkpointId: CheckpointId;
       readonly scopeId: CheckpointScopeId;
+      readonly expectedLatestRunId?: RunId;
       readonly restoreFiles?: boolean;
       readonly requestId?: CommandId;
     }) {
@@ -174,6 +313,21 @@ export const layer: Layer.Layer<
       });
       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
       if (context.thread.deletedAt !== null) return;
+      const ensurePreviewStillCurrent = Effect.gen(function* () {
+        if (input.expectedLatestRunId === undefined) return;
+        const { runs } = yield* projections.getThreadRecords(input.threadId, ["runs"], {
+          latestRunLimit: 1,
+        });
+        if (runs.at(-1)?.id !== input.expectedLatestRunId) {
+          return yield* new CheckpointRollbackExecutionError({
+            reason: "thread-advanced",
+            threadId: input.threadId,
+            providerThreadId: input.providerThreadId,
+            checkpointId: input.checkpointId,
+          });
+        }
+      });
+      yield* ensurePreviewStillCurrent;
       const { providerThread, checkpoint, scope, targetAttempt, runsToRollback, staleCheckpoints } =
         context;
       const restoreFiles = input.restoreFiles !== false;
@@ -346,16 +500,13 @@ export const layer: Layer.Layer<
       if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
 
       // Before the provider conversation changes: a rewind with nothing to restore is refused.
-      const readable =
-        restoreFiles && taskFolder !== null
-          ? yield* checkpoints.repositoryScopesIfReadable({
-              rootScope: scope,
-              projectId: context.thread.projectId,
-              worktreePath,
-            })
-          : [];
-      // Unknown repositories are not "none": the rewind would leave their changes unmentioned.
-      if (readable === null) {
+      const plan = yield* restorePlan({
+        scope,
+        checkpoint,
+        thread: context.thread,
+        includeRepositories: restoreFiles && taskFolder !== null,
+      });
+      if (plan === null) {
         return yield* new CheckpointRollbackExecutionError({
           reason: "unexpected-failure",
           threadId: input.threadId,
@@ -364,39 +515,13 @@ export const layer: Layer.Layer<
           cause: new Error("The thread's repositories could not be read."),
         });
       }
-      const repositories = readable;
-      const recorded =
-        repositories.length === 0
-          ? []
-          : (yield* projections.getCheckpointContext(input.threadId)).checkpoints;
-      const repositoryTargets = repositories.flatMap((repository) => {
-        const target = repositoryRewindCheckpoint(
-          recorded.filter((candidate) => candidate.scopeId === repository.id),
-          targetOrdinal,
-        );
-        return target === null ? [] : [{ scope: repository, checkpoint: target }];
-      });
-      // Changed by a discarded run, with no snapshot of how it was before: left as it is.
-      const unrestorable = repositories.filter(
-        (repository) =>
-          !repositoryTargets.some((target) => target.scope.id === repository.id) &&
-          recorded.some(
-            (candidate) =>
-              candidate.scopeId === repository.id &&
-              candidate.ordinalWithinScope > targetOrdinal &&
-              (candidate.status === "ready" || candidate.runId !== null),
-          ),
-      );
+      const { restoreTargets, repositories, unrestorable } = plan;
       if (unrestorable.length > 0) {
         yield* Effect.logWarning("Edit from here cannot restore repositories without a snapshot", {
           threadId: input.threadId,
           repositories: unrestorable.map((repository) => repository.cwd),
         });
       }
-      const restoreTargets = [
-        ...(checkpoint.status === "ready" ? [{ scope, checkpoint }] : []),
-        ...repositoryTargets,
-      ];
       if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
 
       const modelSelection = context.thread.modelSelection;
@@ -443,6 +568,7 @@ export const layer: Layer.Layer<
           (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
       );
 
+      yield* ensurePreviewStillCurrent;
       const snapshot =
         runsToRollback.length === 0
           ? { providerThread }
@@ -561,6 +687,7 @@ export const layer: Layer.Layer<
     }, Effect.scoped);
 
     return CheckpointRollbackServiceV2.of({
+      previewRewind,
       // The inner execute owns the rollback span; this wrapper selects the workspace lease.
       execute: Effect.fnUntraced(
         function* (input) {

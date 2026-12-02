@@ -2,6 +2,7 @@ import {
   CommandId,
   type EnvironmentId,
   type ModelSelection,
+  type RunId,
   type ScopedThreadRef,
   type ThreadId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -174,6 +175,7 @@ export async function rewindToMessage(input: {
   readonly threadId: ThreadId;
   readonly turnCount: number;
   readonly restoreFiles: boolean;
+  readonly expectedLatestRunId?: RunId;
   readonly checkpoint: ReturnType<typeof findRevertCheckpoint>;
   readonly draftTarget: ScopedThreadRef | DraftId;
   readonly composerHasPendingAttachments: boolean;
@@ -187,6 +189,7 @@ export async function rewindToMessage(input: {
       threadId: ThreadId;
       turnCount: number;
       restoreFiles: boolean;
+      expectedLatestRunId?: RunId;
       checkpointId?: string;
       scopeId?: string;
     };
@@ -231,6 +234,9 @@ export async function rewindToMessage(input: {
             threadId: input.threadId,
             turnCount: input.turnCount,
             restoreFiles: input.restoreFiles,
+            ...(input.expectedLatestRunId === undefined
+              ? {}
+              : { expectedLatestRunId: input.expectedLatestRunId }),
             ...(input.checkpoint === undefined
               ? {}
               : { checkpointId: input.checkpoint.id, scopeId: input.checkpoint.scopeId }),

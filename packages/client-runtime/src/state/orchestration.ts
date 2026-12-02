@@ -182,6 +182,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         idleTtlMs: 0,
       }),
     },
+    getCheckpointRewindPreview: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:checkpoint-rewind-preview",
+      tag: ORCHESTRATION_V2_WS_METHODS.getCheckpointRewindPreview,
+    }),
     turnDiff: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:turn-diff",
       tag: ORCHESTRATION_V2_WS_METHODS.getTurnDiff,

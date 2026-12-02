@@ -68,6 +68,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { createAttachmentId } from "../attachmentStore.ts";
+import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
@@ -2198,6 +2199,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       }
       assert.equal(rollbackThread.mock.calls.length, 0);
 
+      const staleCommandId = CommandId.make("non-git-rewind-stale-run");
+      const staleRewind = yield* orchestrator
+        .dispatch({
+          type: "checkpoint.rollback",
+          commandId: staleCommandId,
+          threadId,
+          checkpointId: baseline.id,
+          scopeId: baseline.scopeId,
+          expectedLatestRunId: first.run.id,
+          restoreFiles: false,
+        })
+        .pipe(Effect.flip);
+      assert.deepInclude(staleRewind, { cause: "The thread received another run before rewind." });
+      assert.deepEqual(yield* outbox.listByCommandId(staleCommandId), []);
+
       const rewind = (name: string) =>
         Effect.gen(function* () {
           const commandId = CommandId.make(name);
@@ -2253,6 +2269,51 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         rollbackThread.mock.calls[1]![0].providerThreadTurns.map((turn) => turn.id),
         [ProviderTurnId.make("non-git-resent-turn")],
       );
+      const rollbacks = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
+      const target = { threadId, checkpointId: baseline.id, scopeId: baseline.scopeId };
+      const preview = yield* rollbacks.previewRewind(target);
+      assert.deepEqual(preview, { latestRunId: resent.run.id });
+      const pending = CommandId.make("rewind-before-queue-cancel");
+      yield* orchestrator.dispatch({
+        type: "checkpoint.rollback",
+        ...target,
+        commandId: pending,
+        restoreFiles: false,
+        expectedLatestRunId: resent.run.id,
+      });
+      const cancelledId = RunId.make("cancelled-after-rewind-preview");
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("cancelled-after-rewind-preview"),
+            type: "run.updated",
+            threadId,
+            runId: cancelledId,
+            occurredAt: now,
+            payload: {
+              ...resent.run,
+              id: cancelledId,
+              ordinal: resent.run.ordinal + 1,
+              status: "cancelled",
+              startedAt: null,
+              completedAt: now,
+            },
+          },
+        ],
+      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* worker.drain();
+        yield* TestClock.adjust("30 seconds");
+      }
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.runs.at(-1)?.status, "cancelled");
+      assert.equal(rollbackThread.mock.calls.length, 2);
+      assert.equal(
+        after.thread.rollbackFailure?.message,
+        "The thread received another run before rewind.",
+      );
+      assert.deepEqual(yield* rollbacks.previewRewind(target), { latestRunId: cancelledId });
     }).pipe(Effect.provide(Layer.merge(Layer.fresh(layerTest), NodeServices.layer))),
   );
 

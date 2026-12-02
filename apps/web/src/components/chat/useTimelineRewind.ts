@@ -1,3 +1,6 @@
+import { useLayoutEffect, useState } from "react";
+import { createRewindPreflight } from "./rewindPreflight";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -94,6 +97,22 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     reportFailure: false,
   });
 
+  const [preflight] = useState(createRewindPreflight);
+  const preflightScope = JSON.stringify([
+    routeThreadKey,
+    phase,
+    isSendBusy,
+    activeEnvironmentUnavailable,
+    isRevertingCheckpoint,
+    activeThread?.latestRun?.runId,
+  ]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abort the outstanding RPC when its thread or turn changes or the chat unmounts
+  useLayoutEffect(() => preflight.syncScope(preflightScope), [preflight, preflightScope]);
+  const checkRewind = useAtomCommand(orchestrationEnvironment.getCheckpointRewindPreview, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+
   const onRevertToTurnCount = async (
     turnCount: number,
     messageId: MessageId,
@@ -104,6 +123,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       !localApi ||
       !activeThread ||
       isRevertingCheckpoint ||
+      useComposerDraftStore.getState().rewindingThreadKeys.has(routeThreadKey) ||
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
     )
       return;
@@ -139,9 +159,38 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       );
       return;
     }
+    const checkpoint = findRevertCheckpoint(serverProjection, turnCount);
+    let expectedLatestRunId: RunId | undefined;
     if (restoreFiles === undefined) {
-      openRevertConfirm(routeThreadKey, { turnCount, messageId });
-      return;
+      const decision = await preflight.check(messageId, async (signal) => {
+        if (!checkpoint) return "confirm";
+        const result = await checkRewind(
+          {
+            environmentId,
+            input: {
+              threadId: activeThread.id,
+              scopeId: checkpoint.scopeId,
+              checkpointId: checkpoint.id,
+            },
+          },
+          { signal },
+        );
+        return result._tag === "Failure" ? "confirm" : result.value;
+      });
+      if (
+        decision === "ignore" ||
+        currentRouteThreadKeyRef.current !== routeThreadKey ||
+        useComposerDraftStore.getState().rewindingThreadKeys.has(routeThreadKey)
+      )
+        return;
+      if (decision === "confirm") {
+        openRevertConfirm(routeThreadKey, { turnCount, messageId });
+        return;
+      }
+      restoreFiles = false;
+      expectedLatestRunId = decision.latestRunId;
+    } else {
+      preflight.cancel();
     }
 
     useComposerDraftStore.setState((store) => ({
@@ -155,8 +204,9 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       threadId: activeThread.id,
       turnCount,
       restoreFiles,
+      ...(expectedLatestRunId === undefined ? {} : { expectedLatestRunId }),
       // Keep the live checkpoint identity when command context refetches a bounded window.
-      checkpoint: findRevertCheckpoint(serverProjection, turnCount),
+      checkpoint,
       draftTarget: composerDraftTarget,
       composerHasPendingAttachments: composerRef.current?.hasPendingAttachments() === true,
       createAssetUrl: createAttachmentAssetUrl,
