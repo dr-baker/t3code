@@ -16,6 +16,7 @@ import Animated, {
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAppForeground } from "../../lib/appState";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { SCROLL_CHROME_MOTION } from "../threads/use-thread-scroll-controls";
 import { browserTabTitle } from "./browserTabs";
 import { PreviewStreamWebView } from "./PreviewStreamWebView";
 import { useThreadServerBrowserTabs } from "../../state/preview";
@@ -109,10 +110,20 @@ function FloatingBrowserPlayer(props: {
   const width = aspect >= 1 ? PLAYER_LONG_SIDE : Math.round(PLAYER_LONG_SIDE * aspect);
   const height = Math.round(width / aspect);
   const background = themeVariables["--color-sheet-solid"];
-  const visibilityStyle = useAnimatedStyle(() => ({
-    opacity: props.visibility.value,
-    transform: [{ translateY: (props.visibility.value - 1) * 10 }],
-  }));
+  const visibilityStyle = useAnimatedStyle(() => {
+    const progress = props.visibility.value;
+    return {
+      opacity: Math.min(1, progress * SCROLL_CHROME_MOTION.opacityRamp),
+      transform: [
+        { translateY: (progress - 1) * SCROLL_CHROME_MOTION.floatTranslateY },
+        {
+          scale:
+            SCROLL_CHROME_MOTION.floatMinScale +
+            (1 - SCROLL_CHROME_MOTION.floatMinScale) * progress,
+        },
+      ],
+    };
+  });
   return (
     <Animated.View
       collapsable={false}

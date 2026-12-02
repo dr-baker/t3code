@@ -1157,7 +1157,7 @@ describe("MessagesTimeline messages", () => {
     await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(atEnd));
   });
 
-  it("jumps from the bottom to the latest final response and hides the up arrow there", async () => {
+  it("jumps from the bottom to the latest final response, groups with scroll-to-end, and stays hidden once read", async () => {
     setup();
     const props = baseProps();
     const answer = "Latest final response";
@@ -1172,17 +1172,25 @@ describe("MessagesTimeline messages", () => {
       ),
     ];
     const releaseFollow = vi.fn();
+    const scrollToEnd = vi.fn();
     await using screen = await renderTimeline(entries, {
       ...props,
-      scrollControls: { bottom: 0, summary: null, onScrollToEnd: null },
+      scrollControls: { bottom: 0, summary: null, onScrollToEnd: scrollToEnd },
       onViewportAttach: (viewport) =>
         viewport.subscribe((navigation) => {
           if (navigation.source === "command" && navigation.releasesFollow) releaseFollow();
         }),
     });
     const viewport = props.listRef.current!.getScrollableNode()!;
+    const group = screen.getByRole("group");
     const up = screen.getByRole("button", { name: "Scroll to final response" });
+    const down = screen.getByRole("button", { name: /Scroll to end/i });
+    await expect.element(group).toBeVisible();
     await expect.element(up).toBeVisible();
+    await expect.element(down).toBeVisible();
+    expect(group.element().contains(up.element())).toBe(true);
+    expect(group.element().contains(down.element())).toBe(true);
+
     await up.click();
     await vi.waitFor(() => {
       const answerTop = screen
@@ -1195,7 +1203,13 @@ describe("MessagesTimeline messages", () => {
     });
     await expect.element(up).not.toBeInTheDocument();
     expect(releaseFollow).toHaveBeenCalledOnce();
+
+    viewport.scrollTop = viewport.scrollHeight;
+    viewport.dispatchEvent(new Event("scroll"));
+    await expect.element(up).not.toBeInTheDocument();
+
     viewport.scrollTop = 0;
+    viewport.dispatchEvent(new Event("scroll"));
     await expect.element(up).not.toBeInTheDocument();
   });
 

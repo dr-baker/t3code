@@ -81,7 +81,6 @@ import { fileRoutePathSegments } from "../files/filePath";
 import {
   ComposerActionButton,
   ComposerInlineControl,
-  ComposerToolbarButton,
   ComposerToolbarRow,
 } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
@@ -1061,14 +1060,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
-                {Platform.OS === "ios" && isFocused ? (
-                  <ComposerToolbarButton
-                    accessibilityLabel={gt("Dismiss keyboard")}
-                    icon={{ ios: "keyboard.chevron.compact.down", android: "keyboard_hide" }}
-                    onPress={() => inputRef.current?.blur()}
-                    showChevron={false}
-                  />
-                ) : null}
                 <ComposerDictationStartAction
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}

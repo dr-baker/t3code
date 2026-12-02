@@ -2,6 +2,7 @@ import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, PaperclipIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
+import { ButtonGroup, ButtonGroupSeparator } from "../ui/group";
 
 export function WorkspaceFileDropOverlay() {
   return (
@@ -35,44 +36,49 @@ export function TimelineScrollButtons({
 }) {
   const gt = useGT();
   if (!onScrollToEnd && !onScrollToFinalResponse) return null;
+  const hasBoth = Boolean(onScrollToFinalResponse && onScrollToEnd);
   return (
     <div
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
-      style={{ bottom: bottom }}
+      style={{ bottom }}
     >
-      <div ref={onControlsMount} className="flex items-center gap-1.5">
-        {onScrollToFinalResponse ? (
-          <Button
-            aria-label={gt("Scroll to final response")}
-            title={gt("Scroll to final response")}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={onScrollToFinalResponse}
-            className="pointer-events-auto"
-            size="icon-xs"
-            variant="glass"
-          >
-            <ChevronUpIcon className="size-3.5" />
-          </Button>
-        ) : null}
-        {onScrollToEnd ? (
-          <Button
-            data-scroll-to-end="true"
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={onScrollToEnd}
-            className="pointer-events-auto"
-            size="xs"
-            variant="glass"
-          >
-            <ChevronDownIcon className="size-3.5" />
-            <T>Scroll to end</T>
-            {summary === null ? null : (
-              <span className="text-muted-foreground">
-                <span aria-hidden>· </span>
-                {summary}
-              </span>
-            )}
-          </Button>
-        ) : null}
+      <div
+        ref={onControlsMount}
+        className="motion-safe:transition-[opacity,translate,scale] motion-safe:duration-180 motion-safe:ease-out motion-safe:starting:translate-y-1 motion-safe:starting:scale-95 motion-safe:starting:opacity-0"
+      >
+        <ButtonGroup className="pointer-events-auto items-center">
+          {onScrollToFinalResponse ? (
+            <Button
+              aria-label={gt("Scroll to final response")}
+              title={gt("Scroll to final response")}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={onScrollToFinalResponse}
+              size="icon-xs"
+              variant="glass"
+            >
+              <ChevronUpIcon className="size-3.5" />
+            </Button>
+          ) : null}
+          {hasBoth ? <ButtonGroupSeparator /> : null}
+          {onScrollToEnd ? (
+            <Button
+              data-scroll-to-end="true"
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={onScrollToEnd}
+              size="xs"
+              variant="glass"
+            >
+              <ChevronDownIcon className="size-3.5" />
+              <T>Scroll to end</T>
+              {summary === null ? null : (
+                <span className="text-muted-foreground">
+                  <span aria-hidden>· </span>
+                  {summary}
+                </span>
+              )}
+            </Button>
+          ) : null}
+        </ButtonGroup>
       </div>
     </div>
   );

@@ -49,8 +49,11 @@ const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
 import {
-  isChatListRowAboveViewport,
+  type FinalResponseJumpState,
+  finalResponseReadingKey,
+  readChatListRowHiddenAbovePx,
   resolveChatListAnchoredEndSpace,
+  stepFinalResponseJumpState,
 } from "@t3tools/shared/chatList";
 import {
   extractWatchWakeReasonFromSummary,
@@ -106,7 +109,7 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   resolveTimelineIsAtEnd,
-  resolveTimelineFinalResponseId,
+  resolveTimelineFinalResponse,
   resolveTimelineMinimapHasPersistentGutter,
   resolveTimelineMinimapCurrentIndex,
   isTimelineMinimapTurnVisible,
@@ -1125,20 +1128,37 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
 
-  const finalResponseRowId = scrollControls ? resolveTimelineFinalResponseId(rows) : null;
-  const finalResponsePositionKey =
-    finalResponseRowId === null ? null : JSON.stringify([listIdentityKey, finalResponseRowId]);
+  const finalResponse = resolveTimelineFinalResponse(
+    rows,
+    runningRunId ?? latestRun?.runId ?? null,
+  );
+  const finalResponseRowId = finalResponse?.id ?? null;
+  const selectedRewrite = finalResponse?.kind === "rewrite" ? finalResponse.selected : undefined;
+  const finalResponsePositionKey = finalResponse
+    ? finalResponseReadingKey(listIdentityKey, finalResponse.id, selectedRewrite)
+    : null;
   const [passedFinalResponse, setPassedFinalResponse] = useState<string | null>(null);
-  const reportFinalResponsePosition = () => {
+  const finalResponseJumpStateRef = useRef<FinalResponseJumpState>({ kind: "idle" });
+  const reportFinalResponsePosition = (userNavigating = false) => {
+    if (!scrollControls) return;
     const list = listRef.current;
-    setPassedFinalResponse(
-      finalResponseRowId !== null &&
-        !restoringThreadPosition &&
-        list?.getState().data === rows &&
-        isChatListRowAboveViewport(list, finalResponseRowId)
-        ? finalResponsePositionKey
-        : null,
+    const hiddenAbovePx =
+      finalResponseRowId !== null && !restoringThreadPosition && list?.getState().data === rows
+        ? readChatListRowHiddenAbovePx(list, finalResponseRowId)
+        : null;
+    const visibleViewportHeight = Math.max(
+      0,
+      (list?.getState().scrollLength ?? 0) - (scrollControls?.bottom ?? 0),
     );
+    const next = stepFinalResponseJumpState({
+      state: finalResponseJumpStateRef.current,
+      responseKey: finalResponsePositionKey,
+      userNavigating,
+      hiddenAbovePx,
+      visibleViewportHeight,
+    });
+    finalResponseJumpStateRef.current = next.state;
+    setPassedFinalResponse(next.visible ? finalResponsePositionKey : null);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the virtual list after response rows or restored positions change
   useLayoutEffect(() => {
@@ -1148,6 +1168,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const scrollToFinalResponse = () => {
     const list = listRef.current;
     if (!list || finalResponseRowId === null) return;
+    setPassedFinalResponse(null);
     navigateTimeline();
     void list.scrollToKey({
       key: finalResponseRowId,
@@ -1373,6 +1394,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !restoringThreadPosition,
   );
   // Stable so the list attaches once per mount, not on every render.
+  const readOpeningOnGesture = useStableCallback(() => reportFinalResponsePosition(true));
   const setTimelineList = useStableCallback((list: LegendListRef | null) => {
     listRef.current = list;
     const scrollNode: HTMLElement | null = list?.getScrollableNode() ?? null;
@@ -1391,6 +1413,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? preserveReadingPosition(scrollNode, shouldPreserveReadingPosition)
       : undefined;
     const detachViewport = viewport ? onViewportAttach?.(viewport) : undefined;
+    const stopReadingGestures = viewport?.subscribe((event) => {
+      if (
+        event.source === "wheel" ||
+        event.source === "touch" ||
+        event.source === "key" ||
+        (event.source === "pointer" && event.onScrollbar)
+      )
+        readOpeningOnGesture();
+    });
     const stopRememberingRelease = viewport?.onFollowReleased(rememberReleasedPosition);
     let contentSizeFrame: number | null = null;
     // LegendList lays rows out from layout effects; the next frame sees them settled.
@@ -1416,6 +1447,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       stopListeningToContentSize?.();
       stopPreservingReadingPosition?.();
       stopRememberingRelease?.();
+      stopReadingGestures?.();
       if (contentSizeFrame !== null) cancelAnimationFrame(contentSizeFrame);
       detachViewport?.();
       viewport?.dispose();

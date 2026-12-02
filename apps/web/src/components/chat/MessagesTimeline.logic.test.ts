@@ -36,6 +36,7 @@ import {
   isTimelineMinimapTurnVisible,
   resolveAssistantMessageCopyState,
   resolveTimelineMinimapHitStrip,
+  resolveTimelineFinalResponse,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryReadOutput,
@@ -5527,4 +5528,77 @@ it("updates cached rows whose spacing or setup handoff changed without new conte
     cached,
   );
   expect(next.result).toEqual([{ ...setup, embedded: true }, settledWorking]);
+});
+
+describe("resolveTimelineFinalResponse", () => {
+  it("stops at a follow-up user message or earlier run when the latest turn has no final reply yet", () => {
+    const run1 = RunId.make("run-1");
+    const run2 = RunId.make("run-2");
+    const firstTurn: TimelineEntry[] = [
+      {
+        id: "u1",
+        kind: "message",
+        createdAt: "2026-11-30T00:00:00.000Z",
+        message: {
+          id: MessageId.make("u1"),
+          role: "user",
+          text: "First question",
+          runId: run1,
+          createdAt: "2026-11-30T00:00:00.000Z",
+          updatedAt: "2026-11-30T00:00:00.000Z",
+          streaming: false,
+        },
+      },
+      {
+        id: "a1",
+        kind: "message",
+        createdAt: "2026-11-30T00:00:01.000Z",
+        message: {
+          id: MessageId.make("a1"),
+          role: "assistant",
+          text: "First answer",
+          runId: run1,
+          createdAt: "2026-11-30T00:00:01.000Z",
+          updatedAt: "2026-11-30T00:00:01.000Z",
+          streaming: false,
+        },
+      },
+    ];
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: firstTurn,
+      latestRun: null,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+
+    expect(resolveTimelineFinalResponse(rows)).toMatchObject({ id: "a1" });
+    expect(resolveTimelineFinalResponse(rows, run2)).toBeNull();
+
+    const rowsAfterFollowUp = deriveMessagesTimelineRows({
+      timelineEntries: [
+        ...firstTurn,
+        {
+          id: "u2",
+          kind: "message",
+          createdAt: "2026-11-30T00:00:02.000Z",
+          message: {
+            id: MessageId.make("u2"),
+            role: "user",
+            text: "Follow-up",
+            runId: run2,
+            createdAt: "2026-11-30T00:00:02.000Z",
+            updatedAt: "2026-11-30T00:00:02.000Z",
+            streaming: false,
+          },
+        },
+      ],
+      latestRun: null,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+
+    expect(resolveTimelineFinalResponse(rowsAfterFollowUp)).toBeNull();
+  });
 });

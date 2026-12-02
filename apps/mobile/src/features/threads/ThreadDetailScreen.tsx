@@ -125,6 +125,7 @@ import Animated, {
   useDerivedValue,
   useReducedMotion,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useBarOverlap } from "../../components/ui/useBarInset";
@@ -164,7 +165,7 @@ import {
   ThreadNavigationVisibility,
   threadNavigationVisibilitySupported,
 } from "./ThreadNavigationVisibility";
-import { useThreadScrollControls } from "./use-thread-scroll-controls";
+import { SCROLL_CHROME_MOTION, useThreadScrollControls } from "./use-thread-scroll-controls";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -1015,7 +1016,10 @@ function ThreadDetailBody(
   const showWorkingControl = floatingStatus !== null;
   const showScrollControls = !props.draftMode && contentPresentationKind === "ready";
   const visibleFinalResponseTarget =
-    showScrollControls && finalResponseTarget?.threadKey === selectedThreadKey
+    showScrollControls &&
+    !isKeyboardVisible &&
+    finalResponseJump?.kind !== "positioning" &&
+    finalResponseTarget?.threadKey === selectedThreadKey
       ? finalResponseTarget
       : null;
   const showFloatingControl =
@@ -1375,16 +1379,29 @@ function ThreadDetailBody(
       props.queuedRunEdit === null,
   );
   const scrollControlsVisibility = useDerivedValue<number>(() =>
-    withTiming(scrollControlsHidden ? 0 : 1, {
-      duration: scrollControlsHidden ? 160 : 220,
-      easing: Easing.out(Easing.quad),
+    withSpring(scrollControlsHidden ? 0 : 1, {
+      duration: scrollControlsHidden
+        ? SCROLL_CHROME_MOTION.hideDurationMs
+        : SCROLL_CHROME_MOTION.revealDurationMs,
+      dampingRatio: SCROLL_CHROME_MOTION.dampingRatio,
+      clamp: { min: 0, max: 1 },
       reduceMotion: ReduceMotion.System,
     }),
   );
-  const scrollControlsStyle = useAnimatedStyle(() => ({
-    opacity: scrollControlsVisibility.value,
-    transform: [{ translateY: (1 - scrollControlsVisibility.value) * 10 }],
-  }));
+  const scrollControlsStyle = useAnimatedStyle(() => {
+    const progress = scrollControlsVisibility.value;
+    return {
+      opacity: Math.min(1, progress * SCROLL_CHROME_MOTION.opacityRamp),
+      transform: [
+        { translateY: (1 - progress) * SCROLL_CHROME_MOTION.bottomTranslateY },
+        {
+          scale:
+            SCROLL_CHROME_MOTION.bottomMinScale +
+            (1 - SCROLL_CHROME_MOTION.bottomMinScale) * progress,
+        },
+      ],
+    };
+  });
   const contentMaxWidth =
     Platform.OS === "android"
       ? ANDROID_READING_MAX_WIDTH
@@ -1747,6 +1764,7 @@ function ThreadDetailBody(
                   onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
                   contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
                   keyboardOffset={composerKeyboardOffset}
+                  keyboardVisible={isKeyboardVisible}
                   sendingWithKeyboard={sendingWithKeyboard}
                   fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
                   contentBottomInset={

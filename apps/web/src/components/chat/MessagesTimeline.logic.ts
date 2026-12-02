@@ -777,17 +777,31 @@ export function resolveAssistantMessageCopyState({
   };
 }
 
-export function resolveTimelineFinalResponseId(rows: ReadonlyArray<MessagesTimelineRow>) {
+export function resolveTimelineFinalResponse(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  latestRunId: RunId | null = null,
+) {
   const deferredMetadataIds = new Set<MessageId>();
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
-    if (row?.kind === "assistant-meta") {
+    if (!row) continue;
+    if (row.kind === "message" && row.message.role === "user") {
+      return null;
+    }
+    if (row.kind === "assistant-meta") {
       deferredMetadataIds.add(row.message.id);
       continue;
     }
-    if (row?.kind === "rewrite" && row.selected !== undefined) return row.id;
-    if (row?.kind === "proposed-plan" && row.proposedPlan.planMarkdown.trim()) return row.id;
-    if (row?.kind !== "message" || row.message.role !== "assistant") continue;
+    if (row.kind === "rewrite" && row.selected !== undefined) {
+      return latestRunId === null || row.runId === latestRunId ? row : null;
+    }
+    if (row.kind === "proposed-plan" && row.proposedPlan.planMarkdown.trim()) {
+      return latestRunId === null || row.proposedPlan.runId === latestRunId ? row : null;
+    }
+    if (row.kind !== "message" || row.message.role !== "assistant") continue;
+    if (latestRunId !== null && row.message.runId != null && row.message.runId !== latestRunId) {
+      return null;
+    }
     if (row.suppressEmptyResponse && !row.message.text.trim() && !row.message.attachments?.length)
       continue;
     const item = row.projectedItem?.item;
@@ -799,7 +813,7 @@ export function resolveTimelineFinalResponseId(rows: ReadonlyArray<MessagesTimel
         (item === undefined || item.status === "completed") &&
         (row.showAssistantMeta || deferredMetadataIds.has(row.message.id)))
     ) {
-      return row.id;
+      return row;
     }
   }
   return null;

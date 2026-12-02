@@ -134,8 +134,11 @@ import {
 } from "@t3tools/shared/codexMarkdownDirectives";
 import {
   CHAT_LIST_ANCHOR_OFFSET,
-  isChatListRowAboveViewport,
+  type FinalResponseJumpState,
+  finalResponseReadingKey,
+  readChatListRowHiddenAbovePx,
   resolveChatListAnchoredEndSpace,
+  stepFinalResponseJumpState,
 } from "@t3tools/shared/chatList";
 import { imageMimeType } from "@t3tools/shared/image";
 import { videoMimeType } from "@t3tools/shared/video";
@@ -282,7 +285,10 @@ import {
   type ThreadHistoryGapSeam,
 } from "@t3tools/client-runtime/state/threads";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
-import { type ThreadWorkGroupScrollPosition } from "./thread-feed-scroll-position";
+import {
+  resolveThreadFeedFinalResponse,
+  type ThreadWorkGroupScrollPosition,
+} from "./thread-feed-scroll-position";
 import {
   collapsedWorkLogHeight,
   ThreadDisclosureChevron,
@@ -367,10 +373,7 @@ import { openSettings } from "../settings/settings-navigation";
 import { loopbackUrlForDevice } from "../browser/browserTabs";
 import { useOpenLocalPreview } from "../browser/useOpenLocalPreview";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import {
-  THREAD_FEED_MAINTAIN_SCROLL_AT_END,
-  THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
-} from "./threadFeedEndFollow";
+import { THREAD_FEED_MAINTAIN_SCROLL_AT_END } from "./threadFeedEndFollow";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
 import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
 
@@ -443,6 +446,7 @@ export interface ThreadFeedProps {
   readonly onJumpedToMessage?: () => void;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly keyboardOffset: number;
+  readonly keyboardVisible?: boolean;
   readonly sendingWithKeyboard?: boolean;
   readonly fitShortFeedToViewport?: boolean;
   readonly contentBottomInset?: number;
@@ -4208,41 +4212,52 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
-  const finalResponseKey = props.onFinalResponseTargetChange
-    ? groupedFeed.findLast((entry) => {
-        if (entry.type === "rewrite") return entry.selected !== undefined;
-        if (entry.type === "activity-group" && entry.activities.length === 1) {
-          const item = entry.activities[0]?.projectedItem.item;
-          return item?.type === "proposed_plan" && item.status === "completed";
-        }
-        if (entry.type !== "message" || entry.message.role !== "assistant") return false;
-        const { message } = entry;
-        if (!message.text.trim() && !message.attachments?.length) return false;
-        const item = message.projectedItem?.item;
-        const phase = item?.type === "assistant_message" ? item.phase : undefined;
-        return (
-          phase === "final_answer" ||
-          (phase === undefined &&
-            !message.streaming &&
-            (item === undefined || item.status === "completed") &&
-            (message.runId === null
-              ? !props.runlessWorkActive
-              : message.runId !== unsettledTurnId && terminalAssistantMessageIds.has(message.id)))
-        );
-      })?.id
+  const finalResponse = props.onFinalResponseTargetChange
+    ? resolveThreadFeedFinalResponse({
+        rows: groupedFeed,
+        latestRunId: props.latestRun?.runId ?? null,
+        runlessWorkActive: props.runlessWorkActive ?? false,
+        unsettledTurnId,
+        terminalAssistantMessageIds,
+      })
     : undefined;
+  const finalResponseKey = finalResponse?.id;
+  const selectedRewrite = finalResponse?.type === "rewrite" ? finalResponse.selected : undefined;
+  const responseScopedKey = finalResponse
+    ? finalResponseReadingKey(feedThreadKey, finalResponse.id, selectedRewrite)
+    : null;
   const finalResponseViewOffset = CHAT_LIST_ANCHOR_OFFSET + topContentInset;
-  const reportFinalResponsePosition = (ready: boolean) => {
+  const finalResponseJumpStateRef = useRef<FinalResponseJumpState>({ kind: "idle" });
+  const reportFinalResponsePosition = (ready: boolean, userNavigating = false) => {
     if (!props.onFinalResponseTargetChange) return;
+    if (props.keyboardVisible) {
+      props.onFinalResponseTargetChange(null);
+      return;
+    }
     const list = listRef.current;
-    props.onFinalResponseTargetChange(
+    const hiddenAbovePx =
       ready &&
-        !settling &&
-        props.contentPresentation.kind === "ready" &&
-        !jumpReady &&
-        finalResponseKey !== undefined &&
-        list?.getState().data === groupedFeed &&
-        isChatListRowAboveViewport(list, finalResponseKey, anchorTopInset)
+      !settling &&
+      props.contentPresentation.kind === "ready" &&
+      !jumpReady &&
+      finalResponseKey !== undefined &&
+      list?.getState().data === groupedFeed
+        ? readChatListRowHiddenAbovePx(list, finalResponseKey, anchorTopInset)
+        : null;
+    const visibleViewportHeight = Math.max(
+      0,
+      (list?.getState().scrollLength || viewportHeight) - anchorTopInset - bottomContentInset,
+    );
+    const next = stepFinalResponseJumpState({
+      state: finalResponseJumpStateRef.current,
+      responseKey: responseScopedKey,
+      userNavigating,
+      hiddenAbovePx,
+      visibleViewportHeight,
+    });
+    finalResponseJumpStateRef.current = next.state;
+    props.onFinalResponseTargetChange(
+      next.visible && finalResponseKey !== undefined
         ? { threadKey: feedThreadKey, key: finalResponseKey, viewOffset: finalResponseViewOffset }
         : null,
     );
@@ -4817,6 +4832,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
             {...(!settling ? props.userScrollHandlers : undefined)}
+            onScrollBeginDrag={(event) => {
+              if (settling) return;
+              reportFinalResponsePosition(loadedListKey === feedThreadKey, true);
+              props.userScrollHandlers?.onScrollBeginDrag?.(event);
+            }}
             onScroll={handleScroll}
             scrollEventThrottle={16}
             ListHeaderComponent={
