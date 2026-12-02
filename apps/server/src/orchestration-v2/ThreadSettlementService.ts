@@ -46,6 +46,7 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { makeWorktreeSharingCheck } from "./threadWorktreeSharing.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
@@ -836,6 +837,7 @@ export const make = Effect.gen(function* () {
   // settlements (a restart sweep, a bulk settle) would otherwise start one shell per thread at once.
   const settleScriptRuns = yield* FiberSet.make<void>();
   const settleScriptSlot = yield* Semaphore.make(1);
+  const worktreeIsShared = yield* makeWorktreeSharingCheck;
   const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
 
   // Skip settle scripts in shared checkouts where other threads may still work.
@@ -874,8 +876,15 @@ export const make = Effect.gen(function* () {
             ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
           }),
         );
-        if (parent?.worktreePath === worktreePath) return;
+        if (
+          parent?.worktreePath === worktreePath &&
+          parent.compare?.selectedWinnerThreadId !== threadId
+        ) {
+          return;
+        }
       }
+      if (yield* worktreeIsShared({ root: worktreePath, owner: threadId, activeOnly: true }))
+        return;
       const run = yield* projectScripts.runForThread({
         threadId,
         projectId: thread.projectId,

@@ -1,3 +1,5 @@
+import { pendingWorkspaceRecovery } from "@t3tools/client-runtime/state/turn-item-presentation";
+import { WorkspacePreparationRetryButton } from "./thread-work-log";
 import { formatThreadCost } from "@t3tools/client-runtime/state/usage";
 import { serverEnvironment } from "../../state/server";
 import * as Dialog from "../../components/ui/Dialog";
@@ -33,6 +35,7 @@ import {
   AuthTerminalReadScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  isActiveCompareHost,
   isProviderNativeSubagentThread,
   MessageId,
   ThreadId,
@@ -129,6 +132,7 @@ import {
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
+import { CompareContenderSwitcherBar, CompareHostScreen } from "./CompareHostScreen";
 import { resumeThread } from "./resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -458,6 +462,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   if (routeConnectionState !== "connected" && errorBeforeConnected !== detailError) {
     setErrorBeforeConnected(detailError);
   }
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const routeThreadShown = selectedThread !== null && selectedThreadKey === routeThreadKey;
   const [shownThreadKey, setShownThreadKey] = useState<string | null>(null);
   // The screen is reused across threads, so a thread shown on an earlier visit doesn't count.
@@ -511,6 +516,40 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   }
 
   if (routeThreadShown) {
+    if (selectedThread.source.pendingWorkspacePreparation) {
+      const recovery = pendingWorkspaceRecovery(Option.getOrNull(selectedThreadDetailState.data));
+      return withInspectorHeader(
+        recovery ? (
+          <ThreadRouteMessage
+            title={
+              recovery.status !== "failed"
+                ? gt("Worktree setup cancelled")
+                : gt("Worktree setup failed")
+            }
+            detail={recovery.message ?? ""}
+          >
+            {canOperate && recovery.retryable ? (
+              <WorkspacePreparationRetryButton
+                environmentId={environmentId}
+                threadId={selectedThread.id}
+                runId={recovery.runId}
+                inline
+              />
+            ) : null}
+          </ThreadRouteMessage>
+        ) : (
+          <OpeningThreadLoadingScreen />
+        ),
+      );
+    }
+    if (isActiveCompareHost(selectedThread.source)) {
+      return withInspectorHeader(
+        <CompareHostScreen
+          hostThread={selectedThread}
+          hideHeader={props.inspectorPresentation !== undefined}
+        />,
+      );
+    }
     // ThreadRouteContent draws its own inspector header so it can show the sync status.
     return (
       <InspectorHeaderShownContext value={props.inspectorPresentation !== undefined}>
@@ -1290,24 +1329,35 @@ function ThreadRouteContent(
       <ThreadScreenBinding
         header={
           props.inspectorPresentation ? null : (
-            <ThreadHeader
-              title={selectedThread.title}
-              onOpenThreadWatches={
-                routeEnvironmentRuntime?.serverConfig?.environment.capabilities.threadWatch === true
-                  ? () =>
-                      navigation.navigate("ThreadBackgroundWork", {
-                        environmentId: selectedThread.environmentId,
-                        threadId: selectedThread.id,
-                      })
-                  : undefined
-              }
-              subtitle={threadStatusLabel ?? headerSubtitle}
-              gitControls={threadGitControlProps}
-              hasThreadCwd={selectedThreadCwd !== null}
-              inspectorMode={inspectorMode}
-              onOpenFilesInspector={handleOpenFilesInspector}
-              onReturnToThread={props.onReturnToThread}
-            />
+            <>
+              <ThreadHeader
+                title={selectedThread.title}
+                onOpenThreadWatches={
+                  routeEnvironmentRuntime?.serverConfig?.environment.capabilities.threadWatch ===
+                  true
+                    ? () =>
+                        navigation.navigate("ThreadBackgroundWork", {
+                          environmentId: selectedThread.environmentId,
+                          threadId: selectedThread.id,
+                        })
+                    : undefined
+                }
+                subtitle={threadStatusLabel ?? headerSubtitle}
+                gitControls={threadGitControlProps}
+                hasThreadCwd={selectedThreadCwd !== null}
+                inspectorMode={inspectorMode}
+                onOpenFilesInspector={handleOpenFilesInspector}
+                onReturnToThread={props.onReturnToThread}
+              />
+              {selectedThread.lineage.compare === true &&
+              selectedThread.lineage.parentThreadId !== null ? (
+                <CompareContenderSwitcherBar
+                  environmentId={selectedThread.environmentId}
+                  hostThreadId={selectedThread.lineage.parentThreadId}
+                  currentContenderId={selectedThread.id}
+                />
+              ) : null}
+            </>
           )
         }
         canOperateThread={canOperateThread}

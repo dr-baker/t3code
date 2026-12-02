@@ -1,3 +1,4 @@
+import { RunId } from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
 import type {
@@ -14,7 +15,6 @@ import type {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -181,6 +181,16 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
   );
 }
 
+export interface CompareHostRollup {
+  readonly totalCount: number;
+  readonly activeCount: number;
+  readonly readyCount: number;
+  readonly failedCount: number;
+  readonly latestCompletedAt: string | null;
+  readonly earliestActiveStartedAt: string | null;
+  readonly activeStatus: "preparing" | "starting" | "running" | "waiting" | null;
+}
+
 export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
@@ -196,6 +206,8 @@ export interface EnvironmentThreadShell {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly lineage: OrchestrationV2ThreadShell["lineage"];
+  readonly compare: OrchestrationV2ThreadShell["compare"];
+  readonly compareRollup: CompareHostRollup | null;
   readonly forkedFrom: OrchestrationV2ThreadShell["forkedFrom"];
   readonly linkOrigin: OrchestrationV2ThreadShell["linkOrigin"] | null;
   /** The thread in a linked environment that delegated this one, if one did. */
@@ -326,9 +338,14 @@ export function presentThreadShell(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
   pendingSubagentRequest: PendingSubagentRequest | null = null,
+  compareRollup: CompareHostRollup | null = null,
 ): EnvironmentThreadShell {
-  const updatedAt = iso(thread.updatedAt);
-  const latestRun =
+  const updatedAt =
+    compareRollup?.latestCompletedAt != null &&
+    compareRollup.latestCompletedAt > iso(thread.updatedAt)
+      ? compareRollup.latestCompletedAt
+      : iso(thread.updatedAt);
+  const ownLatestRun =
     thread.latestRunId === null
       ? null
       : ({
@@ -344,9 +361,54 @@ export function presentThreadShell(
               : nullableIso(thread.latestRunCompletedAt),
           assistantMessageId: null,
         } satisfies ThreadRunSummary);
-  const runtime = shellRuntime(thread);
+  const ownRuntime = shellRuntime(thread);
   const pullRequests = threadPullRequestsOf(thread);
   const branchPullRequest = thread.branchPullRequest ?? null;
+  const allContendersFailed =
+    compareRollup !== null &&
+    compareRollup.activeCount === 0 &&
+    compareRollup.totalCount > 0 &&
+    compareRollup.failedCount === compareRollup.totalCount;
+  const anyContenderReady =
+    compareRollup !== null && compareRollup.activeCount === 0 && compareRollup.readyCount > 0;
+  let runtime = ownRuntime;
+  if (compareRollup !== null && !threadRuntimeIsActive(ownRuntime)) {
+    const status = compareRollup.activeStatus ?? (allContendersFailed ? "failed" : null);
+    if (status !== null) {
+      runtime = {
+        ...ownRuntime,
+        status,
+        activeRunId: null,
+        activityStartedAt: compareRollup.earliestActiveStartedAt,
+        providerInstanceId: thread.providerInstanceId,
+        providerName: ownRuntime?.providerName ?? null,
+        lastError:
+          status === "failed" ? (ownRuntime?.lastError ?? "All compared models failed.") : null,
+        updatedAt,
+      };
+    } else if (anyContenderReady && ownRuntime?.status === "failed") {
+      runtime = { ...ownRuntime, status: "idle", lastError: null, updatedAt };
+    }
+  }
+  const latestRun: ThreadRunSummary | null =
+    compareRollup !== null &&
+    compareRollup.activeCount === 0 &&
+    (compareRollup.latestCompletedAt !== null || allContendersFailed || anyContenderReady) &&
+    (ownLatestRun === null ||
+      ownLatestRun.completedAt === null ||
+      (compareRollup.latestCompletedAt !== null &&
+        compareRollup.latestCompletedAt > ownLatestRun.completedAt) ||
+      (allContendersFailed && ownLatestRun.status !== "failed") ||
+      (anyContenderReady && ownLatestRun.status === "failed"))
+      ? {
+          runId: ownLatestRun?.runId ?? RunId.make(`compare:${thread.id}`),
+          status: allContendersFailed ? "failed" : "completed",
+          requestedAt: ownLatestRun?.requestedAt ?? compareRollup.latestCompletedAt ?? updatedAt,
+          startedAt: ownLatestRun?.startedAt ?? compareRollup.latestCompletedAt ?? updatedAt,
+          completedAt: compareRollup.latestCompletedAt ?? ownLatestRun?.completedAt ?? updatedAt,
+          assistantMessageId: null,
+        }
+      : ownLatestRun;
   return {
     environmentId,
     id: thread.id,
@@ -370,6 +432,8 @@ export function presentThreadShell(
         : null,
     issues: thread.issues ?? [],
     lineage: thread.lineage,
+    compare: thread.compare ?? null,
+    compareRollup,
     forkedFrom: thread.forkedFrom,
     linkOrigin: thread.linkOrigin ?? null,
     delegatedFrom: thread.delegatedFrom ?? null,

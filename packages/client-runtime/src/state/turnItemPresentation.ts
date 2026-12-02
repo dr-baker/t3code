@@ -4,7 +4,12 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 
-import type { ThreadStructureTurnItem } from "./models.ts";
+import {
+  latestUnheldRun,
+  latestRootProviderFailure,
+} from "@t3tools/shared/orchestrationV2ThreadError";
+
+import type { ThreadStructure, ThreadStructureTurnItem } from "./models.ts";
 
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
@@ -35,12 +40,12 @@ export function workspacePreparationRetryRunIds(
   >,
   items: ReadonlyArray<ThreadStructureTurnItem>,
 ): ReadonlySet<OrchestrationV2Run["id"]> {
-  const stoppedRuns = new Map<OrchestrationV2Run["id"], "failed" | "interrupted">();
+  const stoppedRuns = new Map<OrchestrationV2Run["id"], "failed" | "interrupted" | "cancelled">();
   for (const run of runs) {
     if (run.workspacePreparation === undefined) continue;
     if (
       run.status === "failed" ||
-      (run.status === "interrupted" &&
+      ((run.status === "interrupted" || run.status === "cancelled") &&
         run.startedAt === null &&
         run.workspacePreparation.type === "worktree")
     ) {
@@ -57,13 +62,41 @@ export function workspacePreparationRetryRunIds(
         item.type === "error" &&
         item.status === "failed" &&
         item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE) ||
-      (runStatus === "interrupted" &&
+      ((runStatus === "interrupted" || runStatus === "cancelled") &&
         item.type === "command_execution" &&
         item.input === WORKSPACE_PREPARATION_INPUT &&
-        item.status === "interrupted")
+        item.status === runStatus)
     ) {
       retryable.add(item.runId);
     }
   }
   return retryable;
+}
+
+export function pendingWorkspaceRecovery(
+  projection: Pick<ThreadStructure, "thread" | "runs" | "turnItems"> | null | undefined,
+) {
+  if (!projection) return null;
+  const retryable = workspacePreparationRetryRunIds(projection.runs, projection.turnItems);
+  const run = latestUnheldRun(
+    projection.runs.filter((candidate) =>
+      candidate.status === "cancelled"
+        ? retryable.has(candidate.id)
+        : candidate.status !== "queued",
+    ),
+  );
+  if (
+    !run ||
+    (run.status !== "failed" && run.status !== "interrupted" && run.status !== "cancelled")
+  )
+    return null;
+  return {
+    runId: run.id,
+    status: run.status,
+    message: latestRootProviderFailure(run, projection.turnItems)?.message ?? null,
+    retryable:
+      projection.thread.archivedAt === null &&
+      projection.thread.deletedAt === null &&
+      retryable.has(run.id),
+  };
 }

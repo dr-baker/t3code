@@ -8,6 +8,7 @@ import * as Semaphore from "effect/Semaphore";
 export class ThreadCommandExecutor extends Context.Service<
   ThreadCommandExecutor,
   KeyedLock.KeyedLock<ThreadId> & {
+    readonly withCompareLock: KeyedLock.KeyedLock<ThreadId>["withLock"];
     /**
      * One thread deletion plans and commits at a time: each decides what its deleted fork
      * sources keep for the forks still alive. Take it before any thread lock.
@@ -17,9 +18,11 @@ export class ThreadCommandExecutor extends Context.Service<
 >()("t3/orchestration-v2/ThreadCommandExecutor") {}
 
 export const make = Effect.gen(function* () {
+  const comparisons = yield* KeyedLock.make<ThreadId>();
   const deletion = yield* Semaphore.make(1);
   return ThreadCommandExecutor.of({
     ...(yield* KeyedLock.make<ThreadId>()),
+    withCompareLock: comparisons.withLock,
     withDeletionLock: Effect.fn("ThreadCommandExecutor.withDeletionLock")(function* <A, E, R>(
       effect: Effect.Effect<A, E, R>,
     ) {

@@ -22,6 +22,7 @@ import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   EnvironmentId,
+  MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -757,6 +758,25 @@ describe("composerDraftStore context persistence", () => {
   };
 
   beforeEach(resetComposerDraftStore);
+
+  it("remembers unsent broadcast recipients across reloads until the prompt changes", () => {
+    const store = useComposerDraftStore.getState();
+    const targets = [[ThreadId.make("failed"), MessageId.make("retry")]] as const;
+    store.setPrompt(threadRef, "compare");
+    store.setBroadcastTargets(threadRef, "compare", targets);
+    const key = scopedThreadKey(threadRef);
+    const saved = partializeComposerDraftStoreState(useComposerDraftStore.getState());
+    const restored = useComposerDraftStore.persist.getOptions().merge!(
+      JSON.parse(JSON.stringify(saved)),
+      useComposerDraftStore.getInitialState(),
+    );
+    expect(restored.draftsByThreadKey[key]?.broadcastTargets).toEqual(targets);
+    store.setPrompt(threadRef, "another question");
+    store.setBroadcastTargets(threadRef, "compare", targets);
+    expect(
+      useComposerDraftStore.getState().draftsByThreadKey[key]?.broadcastTargets,
+    ).toBeUndefined();
+  });
 
   it("preserves snapshots and inline positions through repeated persistence and hydration", () => {
     const terminal = {

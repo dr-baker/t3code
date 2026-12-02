@@ -32,13 +32,12 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -63,14 +62,13 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import { makeWorktreeSharingCheck } from "./threadWorktreeSharing.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
@@ -116,6 +114,7 @@ export interface ThreadLaunchInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+  readonly awaitWorkspacePreparation?: boolean;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
     readonly ref: {
@@ -133,11 +132,17 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  readonly compareParentThreadId?: ThreadId;
 }
 
 type PreparationInput = Pick<
   ThreadLaunchInput,
-  "commandId" | "projectId" | "workspaceStrategy" | "initialMessage" | "linkOrigin"
+  | "commandId"
+  | "projectId"
+  | "workspaceStrategy"
+  | "awaitWorkspacePreparation"
+  | "initialMessage"
+  | "linkOrigin"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
@@ -318,9 +323,6 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -608,20 +610,7 @@ const make = Effect.gen(function* () {
       : null;
   });
 
-  const worktreeIsShared = Effect.fn("ThreadLaunchService.worktreeIsShared")(function* (
-    root: string,
-    owner: ThreadId,
-  ) {
-    const realPath = (target: string) =>
-      fileSystem.realPath(target).pipe(Effect.orElseSucceed(() => path.resolve(target)));
-    const checkoutRoot = yield* realPath(root);
-    const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
-    for (const binding of bindings) {
-      if (binding.threadId === owner) continue;
-      if (isWithinRoot(path, yield* realPath(binding.worktreePath), checkoutRoot)) return true;
-    }
-    return false;
-  });
+  const worktreeIsShared = yield* makeWorktreeSharingCheck;
 
   const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")(function* (
     input: PreparationInput,
@@ -1293,7 +1282,14 @@ const make = Effect.gen(function* () {
             );
             yield* Effect.gen(function* () {
               // An explicit launch can bind a repository inside a task folder during setup.
-              if (yield* worktreeIsShared(removedTaskFolder ?? removedPath, threadId)) return;
+              if (
+                yield* worktreeIsShared({
+                  root: removedTaskFolder ?? removedPath,
+                  owner: threadId,
+                  activeOnly: false,
+                })
+              )
+                return;
               // Keep the binding if removal fails so a retry can find the checkout.
               yield* remove;
               yield* threads
@@ -1425,8 +1421,19 @@ const make = Effect.gen(function* () {
       input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined
         ? yield* setupTracker.holdWorkspace(threadId)
         : Effect.void;
+    const ready =
+      input.awaitWorkspacePreparation && runId === null
+        ? yield* Deferred.make<void, ThreadLaunchError>()
+        : undefined;
     const preparation = Effect.gen(function* () {
-      const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
+      const prepare = prepareInBackground(
+        input,
+        threadId,
+        runId,
+        ready === undefined
+          ? releaseWorkspace
+          : Effect.andThen(releaseWorkspace, Deferred.succeed(ready, undefined)),
+      );
       if (
         runId === null ||
         (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined)
@@ -1460,10 +1467,19 @@ const make = Effect.gen(function* () {
           Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
         ),
       ),
+      Effect.onError((cause) =>
+        ready === undefined
+          ? Effect.void
+          : Deferred.fail(
+              ready,
+              mapError(input, "provision-worktree", threadId)(Cause.squash(cause)),
+            ),
+      ),
       Effect.ignoreCause,
       Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(input.commandId))),
       Effect.forkIn(preparationScope),
     );
+    if (ready !== undefined) yield* Deferred.await(ready);
   });
 
   const launch: ThreadLaunchService["Service"]["launch"] = Effect.fn("ThreadLaunchService.launch")(
@@ -1612,6 +1628,9 @@ const make = Effect.gen(function* () {
                   ? {}
                   : { delegatedFrom: input.delegatedFrom }),
                 ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+                ...(input.compareParentThreadId === undefined
+                  ? {}
+                  : { compareParentThreadId: input.compareParentThreadId }),
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
                 ...(initialMessage === undefined
@@ -1627,6 +1646,23 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
+        if (
+          input.compareParentThreadId !== undefined &&
+          !claimed.storedEvents.some(
+            ({ event }) =>
+              event.type === "thread.created" &&
+              event.threadId === candidateThreadId &&
+              event.payload.projectId === input.projectId &&
+              event.payload.lineage.compare === true &&
+              event.payload.lineage.parentThreadId === input.compareParentThreadId,
+          )
+        ) {
+          return yield* mapError(
+            input,
+            "create-thread",
+            candidateThreadId,
+          )("This command did not create the comparison contender.");
+        }
         const threadId =
           claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
             .threadId ?? candidateThreadId;
@@ -1689,7 +1725,10 @@ const make = Effect.gen(function* () {
         }
 
         // Fork preparation before the full projection read; it is only part of the reply.
-        const shouldSchedule = runId === null ? Option.isNone(launchReceipt) : true;
+        const shouldSchedule =
+          runId !== null ||
+          Option.isNone(launchReceipt) ||
+          (input.awaitWorkspacePreparation === true && committedThread.worktreePath === null);
         if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
           yield* Effect.gen(function* () {
             const current =
@@ -1748,18 +1787,15 @@ const make = Effect.gen(function* () {
                     current.thread,
                     acceptedMessages.find((message) => message.id === acceptedRun.userMessageId),
                   );
-            yield* schedulePreparation(
-              {
-                ...preparation,
-                ...askedBy,
-                workspaceStrategy: preparationStrategy,
-                ...(committedThread.linkOrigin === undefined
-                  ? {}
-                  : { linkOrigin: committedThread.linkOrigin }),
-              },
-              threadId,
-              runId,
-            );
+            const preparationInput: PreparationInput = {
+              ...preparation,
+              ...askedBy,
+              workspaceStrategy: preparationStrategy,
+              ...(committedThread.linkOrigin === undefined
+                ? {}
+                : { linkOrigin: committedThread.linkOrigin }),
+            };
+            yield* schedulePreparation(preparationInput, threadId, runId);
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }
         const projection = yield* threads
@@ -1822,8 +1858,7 @@ const make = Effect.gen(function* () {
             new Orchestrator.OrchestratorProjectionError({ threadId: input.threadId, cause }),
         ),
       );
-    // The interrupted preparation can still be removing its checkout.
-    if (runs[0]?.status === "interrupted")
+    if (runs[0]?.status === "interrupted" || runs[0]?.status === "cancelled")
       yield* Effect.raceFirst(setupTracker.awaitWorkspaceRelease(input.threadId), retry.awaitStop);
     return yield* Effect.gen(function* () {
       const dispatched = yield* threads

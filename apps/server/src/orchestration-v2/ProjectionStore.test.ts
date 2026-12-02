@@ -2270,6 +2270,10 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   yield* create("thread:active", { worktreePath: "/worktrees/active" });
   yield* create("thread:archived", { worktreePath: "/worktrees/archived", archived: true });
   yield* create("thread:local", { worktreePath: null });
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    VALUES ('project:worktree-paths', 'Root checkout', '/project-root', '[]', '2026-01-01', '2026-01-01')`;
+
   const deleted = yield* create("thread:deleted", { worktreePath: "/worktrees/deleted" });
   yield* store.apply({
     id: EventId.make("event:thread:deleted:deleted"),
@@ -2279,6 +2283,13 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
     payload: { ...deleted, deletedAt: now },
   });
 
+  assert.deepEqual(
+    yield* store.getOtherThreadCheckoutPaths({
+      owner: ThreadId.make("thread:active"),
+      activeOnly: true,
+    }),
+    ["/project-root"],
+  );
   assert.deepEqual(yield* store.getThreadWorktreePaths(), [
     { threadId: ThreadId.make("thread:active"), worktreePath: "/worktrees/active" },
   ]);

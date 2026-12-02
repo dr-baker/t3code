@@ -76,6 +76,7 @@ import {
   type TaskFoldersTestState,
 } from "../workspace/TaskFolders.testkit.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
+import * as ThreadCompare from "./ThreadCompareService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "./ThreadTitleRegenerationService.ts";
@@ -179,8 +180,7 @@ function makeHarness(options: HarnessOptions = {}) {
   const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
   const layerThreadManagement = ThreadManagement.layer.pipe(
-    Layer.provide(layerOrchestrator),
-    Layer.provide(layerServerSettings),
+    Layer.provide(Layer.merge(layerOrchestrator, layerServerSettings)),
     Layer.provide(layerReceipts),
   );
   const layerOutbox = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
@@ -293,10 +293,10 @@ function makeHarness(options: HarnessOptions = {}) {
   const layerLaunch = ThreadLaunch.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerOrchestrator,
         layerExternalServices,
         layerLaunchThreads,
         layerReceipts,
-        layerOrchestrator,
         ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
         NodeServices.layer,
         IdAllocator.layer,
@@ -1642,7 +1642,7 @@ const withRealGitRepo = <A, E, R>(
   }).pipe(
     Effect.provide(
       GitVcsDriver.layer.pipe(
-        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "launch-base-git-" })),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "launch-base-git-" })),
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
@@ -2989,6 +2989,234 @@ it.effect("does not report a native ACP session as imported when its history rea
     assert.notStrictEqual(reported, "imported");
   }).pipe(Effect.provide(importLayer));
 });
+
+it.effect("isolates concurrent model comparison launches and replays each contender once", () =>
+  withRealGitRepo(({ cwd, directory, command, harness: makeGitHarness }) =>
+    Effect.gen(function* () {
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const release = yield* Deferred.make<void>();
+      yield* command(cwd, ["commit", "--allow-empty", "-m", "initial"]);
+      const harness = makeGitHarness({
+        createWorktree: (input, progress) =>
+          Deferred.await(release).pipe(
+            Effect.andThen(
+              git.createWorktree(
+                {
+                  ...input,
+                  cwd,
+                  path: path.join(directory, String(input.newRefName).replaceAll("/", "-")),
+                },
+                progress,
+              ),
+            ),
+          ),
+      });
+      const compareLayer = ThreadCompare.layer.pipe(Layer.provideMerge(harness.layer));
+      yield* Effect.gen(function* () {
+        const compare = yield* ThreadCompare.ThreadCompareService;
+        const request = {
+          ...launchInput({ command: "isolate-compare", thread: "compare-source" }),
+          mode: "new" as const,
+          workspaceStrategy: { type: "worktree" as const, baseRef: "beta" },
+          initialMessage: { text: "Compare", attachments: [] },
+          contenders: [
+            { modelSelection },
+            { modelSelection: { ...modelSelection, model: "other" } },
+          ],
+        };
+        const [first, retry] = yield* Effect.all(
+          [compare.startCompare(request), compare.startCompare(request)],
+          { concurrency: 2 },
+        );
+        assert.deepEqual(first.failed, []);
+        assert.deepEqual(first, retry);
+        assert.lengthOf(first.contenderThreadIds, 2);
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        for (const id of first.contenderThreadIds) {
+          assert.isTrue((yield* threads.getThreadShell(id))?.pendingWorkspacePreparation);
+        }
+        yield* Deferred.succeed(release, undefined);
+        const contenders = yield* Effect.forEach(first.contenderThreadIds, preparationSettled);
+        assert.lengthOf(harness.createWorktree.mock.calls, 2);
+        for (const { thread, runs } of contenders) {
+          assert.lengthOf(runs, 1);
+          assert.isString(thread.worktreePath);
+          assert.isUndefined(
+            (yield* threads.getThreadShell(thread.id))?.pendingWorkspacePreparation,
+          );
+          const checkout = thread.worktreePath!;
+          yield* fs.writeFileString(path.join(checkout, "model.txt"), thread.modelSelection.model);
+          yield* command(checkout, ["add", "model.txt"]);
+        }
+        for (const { thread } of contenders) {
+          const staged = yield* command(thread.worktreePath!, ["show", ":model.txt"]);
+          assert.strictEqual(staged.stdout.trim(), thread.modelSelection.model);
+        }
+        assert.isFalse(yield* fs.exists(path.join(cwd, "model.txt")));
+      }).pipe(Effect.provide(compareLayer));
+    }).pipe(Effect.provide(DocumentText.layer)),
+  ),
+);
+
+it.effect.each(["pick", "archive"] as const)(
+  "retries the original contender checkout after reversing %s during preparation",
+  (action) =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        hasCommit: () => Effect.succeed(true),
+        createWorktree: ({ newRefName }) =>
+          Deferred.await(release).pipe(
+            Effect.as({ worktree: { path: `/worktrees/${newRefName}`, refName: newRefName! } }),
+          ),
+      });
+      const files = ServerConfig.layerTest(process.cwd(), { prefix: "t3-compare-restore-" }).pipe(
+        Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+      );
+      const comparison = ThreadCompare.layer.pipe(Layer.provideMerge(harness.layer));
+      yield* Effect.gen(function* () {
+        const compare = yield* ThreadCompare.ThreadCompareService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const result = yield* compare.startCompare({
+          ...launchInput({ command: "compare", thread: "compare-host" }),
+          mode: "new",
+          workspaceStrategy: { type: "worktree", baseRef: "main" },
+          initialMessage: { text: "Compare", attachments: [] },
+          contenders: [{ modelSelection }, { modelSelection }],
+        });
+        assert.deepEqual(result.failed, []);
+        const host = { threadId: result.hostThreadId, commandId: CommandId.make("archive") };
+        const threadId = result.contenderThreadIds[0]!;
+        const winnerThreadId = result.contenderThreadIds[1]!;
+        const original = yield* threads.getThreadProjection(threadId);
+        const run = original.runs[0]!;
+        assert.equal(run.status, "preparing");
+        yield* threads.dispatch(
+          action === "pick"
+            ? { ...host, type: "thread.compare.pick-winner", winnerThreadId }
+            : { ...host, type: "thread.archive" },
+        );
+        const archived = yield* threads.getThreadProjection(threadId);
+        assert.isNotNull(archived.thread.archivedAt);
+        assert.equal(archived.runs[0]?.status, "cancelled");
+        assert.isNull(archived.runs[0]?.startedAt);
+        const retry = { threadId, runId: run.id, commandId: CommandId.make("retry") };
+        const refused = yield* threads
+          .dispatch({ ...retry, type: "prepared-run.retry", commandId: CommandId.make("too-soon") })
+          .pipe(Effect.flip);
+        assert.equal(refused._tag, "OrchestratorDispatchError");
+        const restore = { threadId: host.threadId, commandId: CommandId.make("restore") };
+        yield* threads.dispatch(
+          action === "pick"
+            ? {
+                ...restore,
+                type: "thread.compare.undo-pick",
+                expectedPickCommandId: host.commandId,
+              }
+            : { ...restore, type: "thread.unarchive" },
+        );
+        assert.isTrue((yield* threads.getThreadShell(threadId))?.pendingWorkspacePreparation);
+        yield* Deferred.succeed(release, undefined);
+        yield* launches.retryPreparation(retry);
+        const recovered = yield* preparationSettled(threadId);
+        assert.lengthOf(recovered.runs, 1);
+        assert.equal(recovered.runs[0]?.id, run.id);
+        assert.equal(recovered.runs[0]?.status, "starting");
+        assert.deepEqual(recovered.runs[0]?.workspacePreparation, run.workspacePreparation);
+        assert.deepEqual(recovered.messages, original.messages);
+        assert.isString(recovered.thread.worktreePath);
+        assert.isUndefined((yield* threads.getThreadShell(threadId))?.pendingWorkspacePreparation);
+      }).pipe(
+        Effect.provide(comparison.pipe(Layer.provideMerge(Layer.merge(files, NodeCrypto.layer)))),
+      );
+    }),
+);
+
+it.effect.each(["new", "fork"] as const)(
+  "a %s comparison retry preserves unrelated threads and popped contenders",
+  (mode) => {
+    const harness = makeHarness();
+    const files = ServerConfig.layerTest(process.cwd(), { prefix: "t3-compare-replay-" }).pipe(
+      Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+    );
+    const comparison = ThreadCompare.layer.pipe(Layer.provideMerge(harness.layer));
+    return Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const compare = yield* ThreadCompare.ThreadCompareService;
+      const hostThreadId = ThreadId.make("replay-host");
+      const commandId = CommandId.make("compare-replay");
+      const common = {
+        ...launchInput({ thread: hostThreadId, command: commandId }),
+        hostThreadId,
+        contenders: [{ modelSelection }, { modelSelection }, { modelSelection }],
+        initialMessage: { text: "Compare", attachments: [] },
+      };
+      const forkSource = Effect.gen(function* () {
+        const host = yield* launches.launch(
+          launchInput({ thread: hostThreadId, command: "create-source", message: "First turn" }),
+        );
+        yield* threads.dispatch({
+          type: "thread.stop",
+          threadId: hostThreadId,
+          commandId: CommandId.make("stop-source"),
+        });
+        return host.projection.runs[0]!.id;
+      });
+      const request =
+        mode === "new" ? { ...common, mode } : { ...common, mode, sourceRunId: yield* forkSource };
+      if (request.mode === "new") {
+        const reserved = ThreadId.make("reserved-host");
+        yield* launches.launch({
+          ...launchInput({ thread: reserved, command: "reserved:host" }),
+          projectId: otherProjectId,
+        });
+        const error = yield* compare
+          .startCompare({
+            ...request,
+            commandId: CommandId.make("reserved"),
+            hostThreadId: reserved,
+          })
+          .pipe(Effect.flip);
+        assert.include(error.message, "no longer owns");
+        assert.equal((yield* threads.getThreadShell(reserved))?.projectId, otherProjectId);
+      }
+      const unrelatedId = ThreadId.make(
+        mode === "new" ? "replay-host:c1" : "replay-host:cmp:8fc0174e194535c8915e522f:1",
+      );
+      yield* launches.launch({
+        ...launchInput({ thread: unrelatedId, command: "create-unrelated" }),
+        projectId: otherProjectId,
+      });
+      const first = yield* compare.startCompare(request);
+      assert.lengthOf(first.failed, 1);
+      assert.lengthOf(first.contenderThreadIds, 2);
+      assert.deepEqual((yield* threads.getThreadShell(unrelatedId))?.projectId, otherProjectId);
+      const popped = first.contenderThreadIds[0]!;
+      const attached = first.contenderThreadIds[1]!;
+      yield* threads.dispatch({
+        type: "thread.compare.pop-out",
+        threadId: hostThreadId,
+        contenderThreadId: popped,
+        commandId: CommandId.make("pop-contender"),
+      });
+      const retry = yield* compare.startCompare(request);
+      assert.deepEqual(retry.contenderThreadIds, [attached]);
+      assert.lengthOf(retry.failed, 2);
+      assert.deepEqual((yield* threads.getThreadShell(hostThreadId))?.compare?.contenderThreadIds, [
+        attached,
+      ]);
+      assert.isUndefined((yield* threads.getThreadShell(popped))?.lineage.compare);
+      assert.lengthOf((yield* threads.getThreadRecords(popped, ["runs"])).runs, 1);
+      assert.deepEqual((yield* threads.getThreadRecords(unrelatedId, ["runs"])).runs, []);
+    }).pipe(
+      Effect.provide(comparison.pipe(Layer.provideMerge(Layer.merge(files, NodeCrypto.layer)))),
+    );
+  },
+);
 
 it.effect("shared intake preserves durable attachment bytes after a lost launch result", () => {
   const harness = makeHarness();

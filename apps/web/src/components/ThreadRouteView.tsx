@@ -2,13 +2,15 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { isActiveCompareHost, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import { PendingWorkspacePreparation } from "./chat/PendingWorkspacePreparation";
+import { CompareThreadView } from "./chat/CompareThreadView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
@@ -224,7 +226,18 @@ export function ThreadRouteView({
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
-    view = (
+    const resolvedCompareHost = serverThreadShell ?? unlistedThread;
+    const compareHostActive = isActiveCompareHost(resolvedCompareHost);
+    view = compareHostActive ? (
+      <CompareThreadView
+        key={`compare:${target.threadRef.environmentId}:${target.threadRef.threadId}`}
+        environmentId={target.threadRef.environmentId}
+        threadId={target.threadRef.threadId}
+        fallbackHostShell={resolvedCompareHost}
+      />
+    ) : (serverThreadShell?.source ?? unlistedThread)?.pendingWorkspacePreparation ? (
+      <PendingWorkspacePreparation threadRef={target.threadRef} />
+    ) : (
       <ChatView
         key={nextHandoffKey?.key}
         environmentId={target.threadRef.environmentId}

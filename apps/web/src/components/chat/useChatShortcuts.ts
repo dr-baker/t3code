@@ -95,6 +95,7 @@ interface ChatShortcutsInput {
  */
 export function useChatShortcuts(input: ChatShortcutsInput) {
   const embedded = input.embedded === true;
+  const listening = input.enabled || embedded;
   const composerElement = embedded ? (input.composerElement ?? null) : null;
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.target instanceof Element && event.target.closest("[data-keybinding-capture]")) {
@@ -190,6 +191,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches window capture shortcut/popup-owner listeners and pane/window bubble find-dismissal listeners
   useEffect(() => {
+    if (!listening) return;
     const pane = embedded
       ? (composerElement?.closest<HTMLElement>("[data-side-chat-pane]") ?? null)
       : null;
@@ -222,5 +224,5 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         }
       }
     };
-  }, [composerElement, embedded]);
+  }, [composerElement, embedded, listening]);
 }

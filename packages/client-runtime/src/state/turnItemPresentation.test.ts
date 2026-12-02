@@ -1,5 +1,6 @@
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  MessageId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -10,9 +11,12 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  pendingWorkspaceRecovery,
   turnItemIsWorkspacePreparation,
   workspacePreparationRetryRunIds,
 } from "./turnItemPresentation.ts";
+
+import { v2Projection, v2Now } from "./orchestrationV2TestFixtures.ts";
 
 function command(input: string): OrchestrationV2TurnItem {
   const now = DateTime.makeUnsafe("2026-08-03T00:00:00.000Z");
@@ -62,11 +66,23 @@ const worktree = { type: "worktree", baseRef: "main" } as const;
 function run(
   status: OrchestrationV2Run["status"],
   workspacePreparation?: typeof worktree,
-): Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "workspacePreparation"> {
+): OrchestrationV2Run {
   return {
     id: RunId.make("run-1"),
     status,
+    threadId: v2Projection.thread.id,
+    ordinal: 1,
+    providerInstanceId: v2Projection.thread.providerInstanceId,
+    modelSelection: v2Projection.thread.modelSelection,
+    providerThreadId: null,
+    userMessageId: MessageId.make("prompt"),
+    rootNodeId: null,
+    activeAttemptId: null,
+    requestedAt: v2Now,
     startedAt: null,
+    completedAt: null,
+    checkpointId: null,
+    contextHandoffId: null,
     ...(workspacePreparation === undefined ? {} : { workspacePreparation }),
   };
 }
@@ -109,4 +125,55 @@ describe("workspacePreparationRetryRunIds", () => {
       ).size,
     ).toBe(0);
   });
+});
+
+it("shows the failed checkout and drops its retry action when the same run prepares again", () => {
+  const failed = run("failed", worktree);
+  const turnItems = [preparationFailure("failed")];
+  expect(
+    pendingWorkspaceRecovery({ thread: v2Projection.thread, runs: [failed], turnItems }),
+  ).toEqual({
+    runId: failed.id,
+    status: "failed",
+    message: "fetch failed",
+    retryable: true,
+  });
+  expect(
+    pendingWorkspaceRecovery({
+      thread: v2Projection.thread,
+      runs: [run("preparing", worktree)],
+      turnItems,
+    }),
+  ).toBeNull();
+});
+
+it("offers the original checkout run after reopen, even with a later cancelled queued message", () => {
+  const preparation = run("cancelled", worktree);
+  const later = { ...preparation, id: RunId.make("queued-followup"), ordinal: 2 };
+  const projection = {
+    thread: v2Projection.thread,
+    runs: [preparation, later],
+    turnItems: [{ ...command("Preparing workspace"), status: "cancelled" as const }],
+  };
+  expect(pendingWorkspaceRecovery(projection)).toEqual({
+    runId: preparation.id,
+    status: "cancelled",
+    message: null,
+    retryable: true,
+  });
+  for (const lifecycle of [{ archivedAt: v2Now }, { deletedAt: v2Now }]) {
+    expect(
+      pendingWorkspaceRecovery({
+        ...projection,
+        thread: { ...projection.thread, ...lifecycle },
+      })?.retryable,
+    ).toBe(false);
+  }
+  expect(pendingWorkspaceRecovery({ ...projection, turnItems: [] })).toBeNull();
+  expect(
+    pendingWorkspaceRecovery({
+      ...projection,
+      runs: [{ ...preparation, startedAt: v2Now }],
+    }),
+  ).toBeNull();
 });
