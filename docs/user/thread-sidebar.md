@@ -19,7 +19,13 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 ### Start in the background and multi-model runs
 
 - **Background start** (web/desktop): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.
-- **Same prompt, multiple models** (web/desktop, Git projects): `Shift`-click models in a new thread's model picker to select several. Sending starts a separate thread and worktree for each model.
+- In a new web or desktop thread for a Git project, `Shift`-click two to six models in the model picker and send your prompt. Each model gets its own worktree. Servers that support model comparison group the threads under one sidebar entry.
+
+To compare models partway through a conversation, choose **Compare models from this response** on a finished answer. Select **Separate worktree per model** if you want each model to edit its own checkout.
+
+Send a follow-up in one column to steer that model, or use **All** to send the same text to every model. Select a column to see its files and diff. On mobile, open the comparison and tap a model to read or continue its thread.
+
+Choose **Pick** to continue with one model and settle the others. **Undo** restores the comparison. To keep a model as its own sidebar thread while you continue comparing the others, use **Pop out**.
 
 ### Move an existing conversation
 

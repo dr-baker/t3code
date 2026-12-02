@@ -63,6 +63,7 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
+import * as ThreadCompareService from "./ThreadCompareService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -451,6 +452,9 @@ export const layerProduction = Layer.mergeAll(
   layer,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
+  ThreadCompareService.layer.pipe(
+    Layer.provide(Layer.merge(layerThreadManagementProvided, layerThreadLaunchProvided)),
+  ),
   layerThreadImportProvided,
   layerScheduledTaskProvided,
   layerWorkflowsProvided,

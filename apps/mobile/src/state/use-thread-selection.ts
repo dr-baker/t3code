@@ -82,6 +82,8 @@ function threadDetailToShell(
     branchPullRequest: thread.branchPullRequest ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,
     lineage: thread.lineage,
+    ...(thread.pendingWorkspacePreparation ? { pendingWorkspacePreparation: true } : {}),
+    ...(thread.compare !== undefined ? { compare: thread.compare } : {}),
     forkedFrom: thread.forkedFrom,
     createdBy: thread.createdBy,
     creationSource: thread.creationSource,

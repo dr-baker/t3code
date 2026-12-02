@@ -9,6 +9,7 @@ import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import type {
+  CommandId,
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -596,8 +597,17 @@ export interface ProjectionStoreV2Shape {
   /** Files thread deletion may remove; `includeShownByLiveFork` adds ones a live fork shows. */
   readonly getThreadAttachmentIds: (
     threadId: ThreadId,
-    options?: { readonly includeShownByLiveFork?: boolean },
+    options?: {
+      readonly includeShownByLiveFork?: boolean;
+      readonly excludeThreadIds?: ReadonlyArray<ThreadId>;
+    },
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
+  readonly getUnchangedCommandArchives: (
+    commandId: CommandId,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2AppThread>, ProjectionStoreV2Error>;
+  readonly getOwnedChildThreadIds: (
+    parentThreadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
   readonly getThreadHistoryPage: (
     threadId: ThreadId,
     cursor: string,
@@ -765,6 +775,10 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<{ readonly threadId: ThreadId; readonly worktreePath: string }>,
     ProjectionStoreV2Error
   >;
+  readonly getOtherThreadCheckoutPaths: (input: {
+    readonly owner: ThreadId;
+    readonly activeOnly: boolean;
+  }) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   /**
    * Delegated tasks in a linked environment with work left for this one: no
    * result yet, or cancelled or stopped here without that stop reaching there,
@@ -1417,6 +1431,7 @@ const shellIndexLineage = (row: {
   readonly parent_thread_id: string | null;
   readonly root_thread_id: string;
   readonly side_chat: number | null;
+  readonly compare?: number | null;
 }): OrchestrationV2ThreadShell["lineage"] => ({
   parentThreadId: row.parent_thread_id === null ? null : ThreadId.make(row.parent_thread_id),
   relationshipToParent:
@@ -1425,6 +1440,7 @@ const shellIndexLineage = (row: {
       : null,
   rootThreadId: ThreadId.make(row.root_thread_id),
   ...(row.side_chat === null ? {} : { sideChat: row.side_chat === 1 }),
+  ...(row.compare === 1 ? { compare: true as const } : {}),
 });
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -2062,6 +2078,8 @@ export function threadShellFromProjection(
       ? {}
       : { activeOrderKey: projection.thread.activeOrderKey }),
     lineage: projection.thread.lineage,
+    ...(projection.thread.pendingWorkspacePreparation ? { pendingWorkspacePreparation: true } : {}),
+    ...(projection.thread.compare === undefined ? {} : { compare: projection.thread.compare }),
     forkedFrom: projection.thread.forkedFrom,
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     ...(projection.thread.historyOrigin === undefined
@@ -2391,6 +2409,10 @@ function shellFromState(input: {
       ? {}
       : { activeOrderKey: input.state.thread.activeOrderKey }),
     lineage: input.state.thread.lineage,
+    ...(input.state.thread.pendingWorkspacePreparation
+      ? { pendingWorkspacePreparation: true }
+      : {}),
+    ...(input.state.thread.compare === undefined ? {} : { compare: input.state.thread.compare }),
     forkedFrom: input.state.thread.forkedFrom,
     activeProviderThreadId: input.state.thread.activeProviderThreadId,
     ...(input.state.thread.historyOrigin === undefined
@@ -7024,7 +7046,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(controlReadError(threadId)),
       );
     // Subagents and side chats share their parent's root, so the root index bounds the read.
-    const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
+    const listNestedThreads = (threadId: ThreadId, directOnly: boolean) =>
       sql<{ readonly thread_id: string; readonly parent_thread_id: string }>`SELECT
           t.thread_id,
           json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id
@@ -7037,8 +7059,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           )
           AND t.deleted_at IS NULL
           AND json_extract(t.payload_json, '$.lineage.parentThreadId') IS NOT NULL
-          AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-            OR json_extract(t.payload_json, '$.lineage.sideChat') = 1)
+          AND ${directOnly ? sql`json_extract(t.payload_json, '$.lineage.parentThreadId') = ${threadId}` : sql`1`}
+          AND (json_extract(t.payload_json, '$.lineage.compare') = 1
+            OR json_extract(t.payload_json, '$.lineage.sideChat') = 1
+            OR (${directOnly ? 0 : 1} = 1 AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'))
         ORDER BY t.thread_id`.pipe(
         Effect.map((rows) =>
           rows.map((row) => ({
@@ -7047,6 +7071,32 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           })),
         ),
         Effect.mapError(controlReadError(threadId)),
+      );
+    const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
+      listNestedThreads(threadId, false);
+    const getUnchangedCommandArchives: ProjectionStoreV2Shape["getUnchangedCommandArchives"] = (
+      commandId,
+    ) =>
+      sql<{ readonly payload_json: string }>`
+        SELECT archived.payload_json
+        FROM orchestration_events archived
+        WHERE archived.command_id = ${commandId} AND archived.application_event_version = 2
+          AND archived.aggregate_kind = 'thread' AND archived.event_type = 'thread.archived'
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_events later
+            WHERE later.aggregate_kind = 'thread' AND later.stream_id = archived.stream_id
+              AND later.application_event_version = 2 AND later.sequence > archived.sequence
+              AND later.event_type IN ('thread.archived', 'thread.unarchived')
+          )
+      `.pipe(
+        Effect.flatMap((rows) =>
+          Effect.forEach(rows, (row) => decodeThreadPayload(row.payload_json)),
+        ),
+        Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+      );
+    const getOwnedChildThreadIds: ProjectionStoreV2Shape["getOwnedChildThreadIds"] = (threadId) =>
+      listNestedThreads(threadId, true).pipe(
+        Effect.map((children) => children.map((child) => child.threadId)),
       );
     const hasPendingDelegatedCompletion: ProjectionStoreV2Shape["hasPendingDelegatedCompletion"] =
       Effect.fn("ProjectionStore.hasPendingDelegatedCompletion")((childThreadId) =>
@@ -7102,10 +7152,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(controlReadError(threadId)),
       );
 
-    // A run fork shows its source's history through the fork run without copying it, and every
-    // run fork below it shows that history too. Returns the last source run live forks show, with
-    // and without `leavingForkId`.
-    const lastRunsShownByLiveForks = (threadId: ThreadId, leavingForkId: ThreadId) =>
+    const lastRunsShownByLiveForks = (threadId: ThreadId, leavingForkIds: string) =>
       sql<{ with_fork: number | null; without_fork: number | null }>`
         WITH RECURSIVE showing(thread_id, deleted_at, through) AS (
           SELECT fork.thread_id, fork.deleted_at, fork_run.ordinal
@@ -7133,7 +7180,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         SELECT
           MAX(through) AS with_fork,
-          MAX(CASE WHEN thread_id <> ${leavingForkId} THEN through END) AS without_fork
+          MAX(CASE WHEN thread_id NOT IN (SELECT value FROM json_each(${leavingForkIds})) THEN through END) AS without_fork
         FROM showing
         WHERE deleted_at IS NULL
       `.pipe(Effect.map((rows) => rows[0] ?? { with_fork: null, without_fork: null }));
@@ -7232,11 +7279,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread.deleted_at IS NOT NULL
         `;
         const afterRun = (ordinal: number | null) => (ordinal === null ? -1 : ordinal + 1);
-        const own = yield* lastRunsShownByLiveForks(threadId, threadId);
+        const excludedIds = encodeIdList([
+          ...new Set([threadId, ...(options?.excludeThreadIds ?? [])]),
+        ]);
+        const own = yield* lastRunsShownByLiveForks(threadId, excludedIds);
         const released = yield* Effect.forEach(
           options?.includeShownByLiveFork ? [] : deletedSources,
           ({ thread_id: source }) =>
-            lastRunsShownByLiveForks(source, threadId).pipe(
+            lastRunsShownByLiveForks(source, excludedIds).pipe(
               Effect.flatMap((shown) =>
                 shown.with_fork === null
                   ? Effect.succeed([])
@@ -7253,17 +7303,37 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread.thread_id = ${threadId}
             AND json_extract(message.value, '$.status') = 'pending'
         `;
-        return [
+        const candidateIds = [
           ...new Set([
             ...(yield* unshownRunAttachmentIds(
               threadId,
-              options?.includeShownByLiveFork ? -1 : afterRun(own.with_fork),
+              options?.includeShownByLiveFork ? -1 : afterRun(own.without_fork),
               Number.MAX_SAFE_INTEGER,
             )),
             ...guestFiles.map((row) => row.id),
             ...released.flat(),
           ]),
         ];
+        if (options?.includeShownByLiveFork || candidateIds.length === 0) {
+          return candidateIds;
+        }
+        const sharedByLiveSibling = yield* sql<{ id: string }>`
+          SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+          FROM orchestration_v2_projection_messages AS message
+          JOIN orchestration_v2_projection_threads AS thread
+            ON thread.thread_id = message.thread_id
+          CROSS JOIN json_each(message.payload_json, '$.attachments') AS attachment
+          WHERE thread.deleted_at IS NULL
+            AND message.thread_id NOT IN (
+              SELECT value FROM json_each(${excludedIds})
+            )
+            AND json_extract(attachment.value, '$.id') IN (
+              SELECT value FROM json_each(${encodeIdList(candidateIds)})
+            )
+        `;
+        if (sharedByLiveSibling.length === 0) return candidateIds;
+        const retainedBySiblings = new Set(sharedByLiveSibling.map((row) => row.id));
+        return candidateIds.filter((id) => !retainedBySiblings.has(id));
       },
       (effect, threadId) =>
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
@@ -7349,6 +7419,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly parent_thread_id: string | null;
           readonly relationship_to_parent: string | null;
           readonly side_chat: number | null;
+          readonly compare: number | null;
           readonly delegated_from_thread_id: string | null;
         }>`
           SELECT
@@ -7356,6 +7427,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             json_extract(payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
             json_extract(payload_json, '$.lineage.relationshipToParent') AS relationship_to_parent,
             json_extract(payload_json, '$.lineage.sideChat') AS side_chat,
+            json_extract(payload_json, '$.lineage.compare') AS compare,
             json_extract(payload_json, '$.delegatedFrom.threadId') AS delegated_from_thread_id
           FROM orchestration_v2_projection_threads
           WHERE deleted_at IS NULL
@@ -7382,7 +7454,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           const childId = ThreadId.make(row.thread_id);
           liveInFamily.add(childId);
           if (childId === threadId) continue;
-          if (row.side_chat === 1 && row.parent_thread_id !== null) {
+          if ((row.side_chat === 1 || row.compare === 1) && row.parent_thread_id !== null) {
             addOwnedEdge(ThreadId.make(row.parent_thread_id), childId, "side_chat");
           } else if (row.relationship_to_parent === "subagent" && row.parent_thread_id !== null) {
             addOwnedEdge(ThreadId.make(row.parent_thread_id), childId, "subagent");
@@ -9349,7 +9421,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             WHERE ${includeDeleted ? sql`1 = 1` : sql`t.deleted_at IS NULL`}${
               listedOnly
                 ? sql` AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
-                    AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1`
+                    AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
+                    AND json_extract(t.payload_json, '$.lineage.compare') IS NOT 1`
                 : sql``
             }${threadId === undefined ? sql`` : sql` AND t.thread_id = ${threadId}`}${
               projectId === undefined ? sql`` : sql` AND t.project_id = ${projectId}`
@@ -9941,6 +10014,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
       );
 
+    const getOtherThreadCheckoutPaths: ProjectionStoreV2Shape["getOtherThreadCheckoutPaths"] = (
+      input,
+    ) =>
+      sql<{ readonly checkout: string }>`
+        SELECT DISTINCT COALESCE(json_extract(t.payload_json, '$.worktreePath'), p.workspace_root) AS checkout
+        FROM orchestration_v2_projection_threads t
+        LEFT JOIN projection_projects p ON p.project_id = t.project_id
+        WHERE t.thread_id != ${input.owner} AND t.deleted_at IS NULL AND checkout IS NOT NULL
+          ${input.activeOnly ? sql`AND t.archived_at IS NULL AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'` : sql``}
+      `.pipe(
+        Effect.map((rows) => rows.map((row) => row.checkout)),
+        Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+      );
+
     const shellThreadStateFromRow =
       /* Runs once per shell row; the enclosing snapshot or thread read owns the span. */
       Effect.fnUntraced(function* (input: {
@@ -10431,6 +10518,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly parent_thread_id: string | null;
         readonly root_thread_id: string;
         readonly side_chat: number | null;
+        readonly compare: number | null;
         readonly delegated_from_environment_id: string | null;
         readonly delegated_from_thread_id: string | null;
         readonly delegated_from_title: string | null;
@@ -10449,6 +10537,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.lineage.parentThreadId")} AS parent_thread_id,
           ${indexedField("$.lineage.rootThreadId")} AS root_thread_id,
           ${indexedField("$.lineage.sideChat")} AS side_chat,
+          json_extract(t.payload_json, '$.lineage.compare') AS compare,
           ${indexedField("$.delegatedFrom.environmentId")} AS delegated_from_environment_id,
           ${indexedField("$.delegatedFrom.threadId")} AS delegated_from_thread_id,
           ${indexedField("$.delegatedFrom.title")} AS delegated_from_title,
@@ -10548,6 +10637,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly root_thread_id: string;
         readonly side_chat: number | null;
         readonly workflow_step: number | null;
+        readonly compare: number | null;
         readonly delegated_from_environment_id: string | null;
         readonly delegated_from_thread_id: string | null;
         readonly delegated_from_title: string | null;
@@ -10565,6 +10655,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_thread_id,
           json_extract(t.payload_json, '$.lineage.sideChat') AS side_chat,
           json_extract(t.payload_json, '$.lineage.workflowStep') AS workflow_step,
+          json_extract(t.payload_json, '$.lineage.compare') AS compare,
           json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS delegated_from_environment_id,
           json_extract(t.payload_json, '$.delegatedFrom.threadId') AS delegated_from_thread_id,
           json_extract(t.payload_json, '$.delegatedFrom.title') AS delegated_from_title,
@@ -10657,6 +10748,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
           AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
           AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object'
+          AND json_extract(t.payload_json, '$.lineage.compare') IS NOT 1
           AND json_extract(t.payload_json, '$.settledOverride') = 'settled'
           AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL${
             projectIds === undefined ? sql`` : sql` AND t.project_id IN ${sql.in(projectIds)}`
@@ -10808,6 +10900,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadTitles: readOnReader(getThreadTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
+      getOtherThreadCheckoutPaths: readOnReader(getOtherThreadCheckoutPaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
       getThreadProjection: readOnReader(getThreadProjection),
       getTurnStartContext: readOnReader(getTurnStartContext),
@@ -10858,6 +10951,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       searchThread: readOnReader(searchThread),
       searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),
+      getOwnedChildThreadIds: readOnReader(getOwnedChildThreadIds),
+      getUnchangedCommandArchives: readOnReader(getUnchangedCommandArchives),
     } satisfies ProjectionStoreV2Shape;
   }),
 );

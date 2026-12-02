@@ -789,7 +789,7 @@ function workLogRowKey(row: ThreadFeedActivity): string {
   return row.id;
 }
 
-function WorkspacePreparationRetryButton(props: {
+export function WorkspacePreparationRetryButton(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -802,6 +802,8 @@ function WorkspacePreparationRetryButton(props: {
       const run = projection?.runs.find((candidate) => candidate.id === props.runId);
       return (
         projection !== undefined &&
+        projection.thread.archivedAt === null &&
+        projection.thread.deletedAt === null &&
         run !== undefined &&
         workspacePreparationRetryRunIds([run], projection.turnItems).has(run.id)
       );

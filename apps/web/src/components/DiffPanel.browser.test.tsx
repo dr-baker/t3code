@@ -32,7 +32,6 @@ type ResultAtom<A> = Atom.Atom<AsyncResult.AsyncResult<A, Error>>;
 
 const state = vi.hoisted(() => ({
   thread: null as ReturnType<typeof makeThreadFixture> | null,
-  threadRef: null as ScopedThreadRef | null,
   previews: new Map<string | null, ResultAtom<ReviewDiffPreviewResult>>(),
   patch: null as unknown as ResultAtom<ReviewDiffPreviewSource>,
   diffFilesCollapsed: false,
@@ -84,7 +83,6 @@ vi.mock("~/state/filesystem", () => ({
   useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
   filesystemEnvironment: { taskFolder: () => state.taskFolder },
 }));
-vi.mock("~/hooks/useThreadRouteTarget", () => ({ useThreadRouteRef: () => state.threadRef }));
 vi.mock("~/hooks/useSettings", () => ({
   useClientSettings: (select: (settings: ClientSettings) => unknown) =>
     select({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: state.diffFilesCollapsed }),
@@ -193,13 +191,13 @@ function setup(failedBaseRef: string | null) {
     AsyncResult.initial(),
   );
   state.patch = patch;
-  state.threadRef = {
+  const threadRef = {
     environmentId: EnvironmentId.make("environment"),
     threadId: ThreadId.make("thread"),
   };
   state.thread = makeThreadFixture({
-    ...state.threadRef,
-    id: state.threadRef.threadId,
+    ...threadRef,
+    id: threadRef.threadId,
     projectId: ProjectId.make("project"),
     branch: "dev",
     worktreePath: cwd,
@@ -240,12 +238,13 @@ function setup(failedBaseRef: string | null) {
   state.localRefs = Atom.make(AsyncResult.success(refs(["dev", "main"], false)));
   state.remoteRefs = Atom.make(AsyncResult.success(refs(["origin/orphan"], true)));
   state.commits = Atom.make(AsyncResult.success({ commits: [], truncated: false }));
-  useDiffPanelStore.getState().selectBranchBaseRef(state.threadRef, failedBaseRef);
+  useDiffPanelStore.getState().selectBranchBaseRef(threadRef, failedBaseRef);
   const registry = AtomRegistry.make();
   return {
     registry,
     patch,
-    threadRef: state.threadRef,
+    threadRef,
+    panel: { threadRef, composerDraftTarget: threadRef, workspaceMutationId: null, visible: true },
     [Symbol.dispose]() {
       registry.dispose();
       reset();
@@ -272,7 +271,7 @@ it.each([
     using context = setup(failedBaseRef);
     await using screen = await render(
       <RegistryContext.Provider value={context.registry}>
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+        <DiffPanel {...context.panel} />
       </RegistryContext.Provider>,
     );
     await expect.element(screen.getByText(errorMessage, { exact: true })).toBeVisible();
@@ -312,7 +311,7 @@ it("opens a repository-relative file from a nested project without a remote", as
   useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
-      <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      <DiffPanel {...context.panel} />
     </RegistryContext.Provider>,
   );
   await userEvent.click(screen.getByText(path, { exact: true }));
@@ -382,7 +381,7 @@ it.each([
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+        <DiffPanel {...context.panel} />
       </div>
     </RegistryContext.Provider>,
   );
@@ -411,7 +410,7 @@ it("explains a branch diff whose only changes are hidden test files", async () =
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+        <DiffPanel {...context.panel} />
       </div>
     </RegistryContext.Provider>,
   );
@@ -439,7 +438,7 @@ it.each([false, true])(
     await using screen = await render(
       <RegistryContext.Provider value={context.registry}>
         <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-          <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+          <DiffPanel {...context.panel} />
         </div>
       </RegistryContext.Provider>,
     );
@@ -470,7 +469,6 @@ it.each([
   using context = setup("origin/orphan");
   let composerDraftTarget: ScopedThreadRef | DraftId = context.threadRef;
   if (draft) {
-    state.threadRef = null;
     state.thread = null;
     const draftId = DraftId.make("draft-image-preview");
     useComposerDraftStore
@@ -495,7 +493,12 @@ it.each([
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        <DiffPanel composerDraftTarget={composerDraftTarget} workspaceMutationId={null} visible />
+        <DiffPanel
+          threadRef={draft ? null : context.threadRef}
+          composerDraftTarget={composerDraftTarget}
+          workspaceMutationId={null}
+          visible
+        />
       </div>
     </RegistryContext.Provider>,
   );
@@ -546,7 +549,7 @@ it("says a turn diff cut off at the server's size limit is incomplete", async ()
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+        <DiffPanel {...context.panel} />
       </div>
     </RegistryContext.Provider>,
   );
@@ -610,12 +613,7 @@ it("shows a turn's repositories in a folder that is not a Git repository", async
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, width: 390, display: "flex", flexDirection: "column" }}>
-        <DiffPanel
-          mode="embedded"
-          composerDraftTarget={context.threadRef}
-          workspaceMutationId={null}
-          visible
-        />
+        <DiffPanel {...context.panel} mode="embedded" />
       </div>
     </RegistryContext.Provider>,
   );
@@ -658,7 +656,7 @@ it.each([
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+        <DiffPanel {...context.panel} />
       </div>
     </RegistryContext.Provider>,
   );
@@ -691,7 +689,7 @@ it("opens a tool call diff expanded and uses the path its agent recorded", async
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div className="flex h-[600px] flex-col">
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+        <DiffPanel {...context.panel} />
       </div>
     </RegistryContext.Provider>,
   );
@@ -711,7 +709,7 @@ it("filters base-ref dropdown rows against the search query", async () => {
   useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
-      <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      <DiffPanel {...context.panel} />
     </RegistryContext.Provider>,
   );
   await userEvent.click(screen.getByRole("combobox", { name: /Change comparison target/ }));
@@ -746,7 +744,7 @@ it("selects the first matching base ref on Enter after searching", async () => {
   useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
-      <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+      <DiffPanel {...context.panel} />
     </RegistryContext.Provider>,
   );
   await userEvent.click(screen.getByRole("combobox", { name: /Change comparison target/ }));

@@ -11,6 +11,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   EnvironmentId,
+  MessageId,
   ModelSelection,
   ProjectId,
   ProviderInstanceId,
@@ -336,7 +337,11 @@ const PersistedTerminalContextDraft = Schema.Struct({
 });
 type PersistedTerminalContextDraft = typeof PersistedTerminalContextDraft.Type;
 
+const BroadcastTargets = Schema.Array(Schema.Tuple([ThreadId, MessageId]));
+const isBroadcastTargets = Schema.is(BroadcastTargets);
+
 const PersistedComposerThreadDraftState = Schema.Struct({
+  broadcastTargets: Schema.optionalKey(BroadcastTargets),
   prompt: Schema.String,
   attachments: Schema.Array(PersistedComposerImageAttachment),
   files: Schema.optionalKey(Schema.Array(PersistedComposerDraftFileAttachment)),
@@ -465,6 +470,7 @@ export type ComposerContextInsertionHandler = (
 const contextInsertionHandlers = new Map<string, ComposerContextInsertionHandler>();
 
 export interface ComposerThreadDraftState {
+  broadcastTargets?: typeof BroadcastTargets.Type | undefined;
   prompt: string;
   images: ComposerImageAttachment[];
   files: ComposerFileAttachment[];
@@ -649,6 +655,11 @@ interface ComposerDraftStoreState {
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
   setStickyModelSelection: (modelSelection: ModelSelection | null | undefined) => void;
   setPrompt: (threadRef: ComposerThreadTarget, prompt: string) => void;
+  setBroadcastTargets: (
+    threadRef: ScopedThreadRef,
+    prompt: string,
+    targets: typeof BroadcastTargets.Type,
+  ) => void;
   setTerminalContexts: (threadRef: ComposerThreadTarget, contexts: TerminalContextDraft[]) => void;
   setModelSelection: (
     threadRef: ComposerThreadTarget,
@@ -2329,6 +2340,14 @@ function normalizePersistedDraftsByThreadId(
             })();
     nextDraftsByThreadKey[normalizedThreadKey] = {
       prompt,
+      ...(isBroadcastTargets(draftCandidate.broadcastTargets)
+        ? {
+            broadcastTargets: draftCandidate.broadcastTargets.map(([thread, message]) => [
+              thread,
+              message,
+            ]),
+          }
+        : {}),
       attachments,
       ...(files.length > 0 ? { files } : {}),
       ...(terminalContexts.length > 0 ? { terminalContexts } : {}),
@@ -2451,6 +2470,9 @@ export function partializeComposerDraftStoreState(
     }
     const persistedDraft: DeepMutable<PersistedComposerThreadDraftState> = {
       prompt: draft.prompt,
+      ...(draft.broadcastTargets
+        ? { broadcastTargets: draft.broadcastTargets.map(([thread, message]) => [thread, message]) }
+        : {}),
       attachments: draft.persistedAttachments,
       ...(draft.files.length > 0
         ? {
@@ -2773,6 +2795,7 @@ function toHydratedThreadDraft(
       ...(persistedDraft.environmentContexts ?? []).map(environmentContextReference),
       ...files.map(fileContextReference),
     ]),
+    broadcastTargets: persistedDraft.broadcastTargets,
     images: hydrateImagesFromPersisted(persistedDraft.attachments),
     files,
     nonPersistedImageIds: [],
@@ -3331,6 +3354,19 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
+        setBroadcastTargets: (threadRef, prompt, targets) => {
+          const key = scopedThreadKey(threadRef);
+          set((state) => {
+            const draft = state.draftsByThreadKey[key];
+            if (!draft || draft.prompt.trim() !== prompt) return state;
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [key]: { ...draft, broadcastTargets: targets },
+              },
+            };
+          });
+        },
         setPrompt: (threadRef, prompt) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
@@ -3341,6 +3377,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const nextDraft: ComposerThreadDraftState = {
               ...existing,
               prompt,
+              broadcastTargets:
+                existing.prompt.trim() === prompt.trim() ? existing.broadcastTargets : undefined,
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {

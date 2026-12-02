@@ -596,6 +596,7 @@ interface HarnessOptions {
   readonly settings?: ContractServerSettings;
   readonly branchPullRequest?: GitManager.GitManager["Service"]["branchPullRequest"];
   readonly pullRequestSummary?: PullRequestService.PullRequestService["Service"]["summary"];
+  readonly realPaths?: Readonly<Record<string, string>>;
   readonly existingWorktreePaths?: ReadonlyArray<string>;
   readonly unreadablePaths?: ReadonlyArray<string>;
   readonly onExists?: (path: string) => Effect.Effect<void>;
@@ -746,6 +747,25 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
           ? Effect.succeed(thread)
           : Effect.die(new Error(`Unexpected thread read: ${threadId}`));
       },
+      getOtherThreadCheckoutPaths: (input) => {
+        if (options.projections) return options.projections.getOtherThreadCheckoutPaths(input);
+        return Effect.succeed(
+          (options.currentThreads ?? []).flatMap((thread) => {
+            if (
+              thread.id === input.owner ||
+              thread.deletedAt !== null ||
+              (input.activeOnly &&
+                (thread.archivedAt !== null || thread.settledOverride === "settled"))
+            )
+              return [];
+            const root =
+              thread.worktreePath ??
+              options.snapshot.projects.find((project) => project.id === thread.projectId)
+                ?.workspaceRoot;
+            return root ? [root] : [];
+          }),
+        );
+      },
     }),
     Layer.mock(Orchestrator.OrchestratorV2)({
       streamDomainEvents: Stream.fromPubSub(domainEvents).pipe(
@@ -780,6 +800,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
     Layer.succeed(ServerActivation.ServerActivation, Deferred.await(activation)),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
     FileSystem.layerNoop({
+      realPath: (path) => Effect.succeed(options.realPaths?.[path] ?? path),
       exists: (path) =>
         options.unreadablePaths?.includes(path)
           ? Effect.fail(
@@ -2621,6 +2642,28 @@ describe("ThreadSettlementServiceV2 terminals", () => {
         yield* fixture.publishEvent(settledEvent(sideChat));
         yield* fixture.publishEvent(settledEvent(own));
         assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, own.id);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("preserves another project's active checkout inside a settled task folder", () =>
+    Effect.gen(function* () {
+      const project = makeProject(ProjectId.make("nested"), "/linked-repo");
+      const active = { ...appThread("other-project", "active"), projectId: project.id };
+      const task = appThread("task", "settled", "/worktrees/task");
+      const separate = appThread("separate", "settled", "/worktrees/task-2");
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([], [makeProject(), project]),
+        currentThreads: [active, task, separate],
+        realPaths: { "/linked-repo": "/worktrees/task/repo" },
+        existingWorktreePaths: ["/worktrees/task", "/worktrees/task-2"],
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* fixture.publishEvent(settledEvent(task));
+        yield* fixture.publishEvent(settledEvent(separate));
+        assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, separate.id);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );

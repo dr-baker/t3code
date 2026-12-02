@@ -238,17 +238,35 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   rewrite: Schema.optional(Schema.Literal(true)),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
+  compare: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLineage.Type;
 
-/**
- * Subagents and side chats live inside their parent's view, and a workflow run's agent steps
- * inside the run's, never in thread lists.
- */
 export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
   lineage.relationshipToParent !== "subagent" &&
   lineage.sideChat !== true &&
-  lineage.workflowStep !== true;
+  lineage.workflowStep !== true &&
+  lineage.compare !== true;
+
+export const OrchestrationV2ThreadCompare = Schema.Struct({
+  contenderThreadIds: Schema.Array(ThreadId),
+  sourceRunId: Schema.NullOr(RunId),
+  selectedWinnerThreadId: Schema.NullOr(ThreadId),
+  pickCommandId: Schema.optional(CommandId),
+});
+export type OrchestrationV2ThreadCompare = typeof OrchestrationV2ThreadCompare.Type;
+
+export const isActiveCompareHost = (
+  thread: { readonly compare?: OrchestrationV2ThreadCompare | null | undefined } | null | undefined,
+): thread is {
+  readonly compare: OrchestrationV2ThreadCompare & {
+    readonly selectedWinnerThreadId: null;
+    readonly contenderThreadIds: readonly [ThreadId, ...ThreadId[]];
+  };
+} =>
+  thread?.compare != null &&
+  thread.compare.selectedWinnerThreadId === null &&
+  thread.compare.contenderThreadIds.length > 0;
 
 export const OrchestrationV2ContextTransferType = Schema.Literals([
   "fork",
@@ -616,6 +634,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  pendingWorkspacePreparation: Schema.optional(Schema.Boolean),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.optional(Schema.Array(ThreadPullRequestLink)),
   threadWatches: Schema.optional(
@@ -631,6 +650,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   lineage: OrchestrationV2AppThreadLineage,
+  compare: Schema.optional(Schema.NullOr(OrchestrationV2ThreadCompare)),
   forkedFrom: Schema.NullOr(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal("run"), threadId: ThreadId, runId: RunId }),
@@ -2613,6 +2633,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  pendingWorkspacePreparation: Schema.optional(Schema.Boolean),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.optional(Schema.Array(ThreadPullRequestLink)),
   threadWatches: Schema.optional(
@@ -2632,6 +2653,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
   lineage: OrchestrationV2AppThreadLineage,
+  compare: Schema.optional(Schema.NullOr(OrchestrationV2ThreadCompare)),
   forkedFrom: Schema.NullOr(OrchestrationV2AppThread.fields.forkedFrom),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
@@ -3571,6 +3593,8 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    compareParentThreadId: Schema.optional(ThreadId),
+    compare: Schema.optional(Schema.NullOr(OrchestrationV2ThreadCompare)),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -4041,6 +4065,30 @@ export const OrchestrationV2Command = Schema.Union([
     candidateThreadId: Schema.NullOr(ThreadId),
   }),
   Schema.Struct({
+    type: Schema.Literal("thread.compare.pick-winner"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    winnerThreadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.compare.undo-pick"),
+    commandId: CommandId,
+    expectedPickCommandId: CommandId,
+    threadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.compare.pop-out"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    contenderThreadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.compare.drop"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    contenderThreadId: ThreadId,
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.fork"),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
@@ -4049,6 +4097,10 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
+    compare: Schema.optional(Schema.Literal(true)),
+    modelSelection: Schema.optional(ModelSelection),
+    clearWorktree: Schema.optional(Schema.Boolean),
+    pendingWorkspacePreparation: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
@@ -4450,6 +4502,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
+  startCompare: "orchestration.startCompare",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
   subscribeCommandOutput: "orchestration.subscribeCommandOutput",
@@ -4501,6 +4554,13 @@ export const OrchestrationV2ArchivedShellSnapshot = Schema.Struct({
 });
 export type OrchestrationV2ArchivedShellSnapshot = typeof OrchestrationV2ArchivedShellSnapshot.Type;
 
+const OrchestrationV2InitialMessage = Schema.Struct({
+  messageId: Schema.optional(MessageId),
+  text: Schema.String,
+  context: Schema.optional(OrchestrationMessageContext),
+  attachments: Schema.Array(ChatAttachment),
+});
+
 export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   commandId: CommandId,
   creationSource: Schema.optional(OrchestrationV2CreationSource),
@@ -4513,16 +4573,76 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  initialMessage: Schema.optional(
-    Schema.Struct({
-      messageId: Schema.optional(MessageId),
-      text: Schema.String,
-      context: Schema.optional(OrchestrationMessageContext),
-      attachments: Schema.Array(ChatAttachment),
-    }),
-  ),
+  initialMessage: Schema.optional(OrchestrationV2InitialMessage),
 });
 export type OrchestrationV2ThreadLaunchInput = typeof OrchestrationV2ThreadLaunchInput.Type;
+
+export const MODEL_COMPARE_LIMITS = {
+  minContenders: 2,
+  maxContenders: 6,
+} as const;
+
+export const OrchestrationV2CompareContenderSpec = Schema.Struct({
+  modelSelection: ModelSelection,
+  text: Schema.optional(Schema.String),
+});
+export type OrchestrationV2CompareContenderSpec = typeof OrchestrationV2CompareContenderSpec.Type;
+
+const CompareContenders = Schema.Array(OrchestrationV2CompareContenderSpec).check(
+  Schema.isMinLength(MODEL_COMPARE_LIMITS.minContenders),
+  Schema.isMaxLength(MODEL_COMPARE_LIMITS.maxContenders),
+);
+
+export const OrchestrationV2StartCompareInput = Schema.Union([
+  Schema.Struct({
+    mode: Schema.Literal("new"),
+    commandId: CommandId,
+    creationSource: Schema.optional(OrchestrationV2CreationSource),
+    hostThreadId: Schema.optional(ThreadId),
+    projectId: ProjectId,
+    title: TrimmedNonEmptyString,
+    generateTitle: Schema.optional(Schema.Boolean),
+    contenders: CompareContenders,
+    runtimeMode: RuntimeMode,
+    interactionMode: ProviderInteractionMode,
+    workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+    initialMessage: OrchestrationV2InitialMessage,
+  }),
+  Schema.Struct({
+    mode: Schema.Literal("fork"),
+    commandId: CommandId,
+    creationSource: Schema.optional(OrchestrationV2CreationSource),
+    hostThreadId: ThreadId,
+    sourceRunId: RunId,
+    contenders: CompareContenders,
+    workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+    initialMessage: Schema.optional(OrchestrationV2InitialMessage),
+  }),
+]);
+export type OrchestrationV2StartCompareInput = typeof OrchestrationV2StartCompareInput.Type;
+
+export const OrchestrationV2StartCompareFailure = Schema.Struct({
+  modelSelection: ModelSelection,
+  error: Schema.String,
+});
+export type OrchestrationV2StartCompareFailure = typeof OrchestrationV2StartCompareFailure.Type;
+
+export const OrchestrationV2StartCompareResult = Schema.Struct({
+  hostThreadId: ThreadId,
+  contenderThreadIds: Schema.Array(ThreadId),
+  failed: Schema.Array(OrchestrationV2StartCompareFailure),
+});
+export type OrchestrationV2StartCompareResult = typeof OrchestrationV2StartCompareResult.Type;
+
+export class OrchestrationV2StartCompareError extends Schema.TaggedError<OrchestrationV2StartCompareError>()(
+  "OrchestrationV2StartCompareError",
+  {
+    commandId: CommandId,
+    message: Schema.String,
+    rolledBack: Schema.optional(Schema.Boolean),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 export const OrchestrationV2ThreadLaunchResult = Schema.Struct({
   threadId: ThreadId,
@@ -5181,6 +5301,10 @@ export const OrchestrationV2RpcSchemas = {
   launchThread: {
     input: OrchestrationV2ThreadLaunchInput,
     output: OrchestrationV2ThreadLaunchResult,
+  },
+  startCompare: {
+    input: OrchestrationV2StartCompareInput,
+    output: OrchestrationV2StartCompareResult,
   },
   subscribeShell: {
     input: OrchestrationV2SubscribeShellInput,

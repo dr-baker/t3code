@@ -15,6 +15,7 @@ import {
   type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
+  type OrchestrationV2StartCompareInput,
   type PlanId,
   type ProjectId,
   type ProjectIconOverride,
@@ -26,7 +27,7 @@ import {
   type RunId,
   type RuntimeMode,
   type RuntimeRequestId,
-  type ThreadId,
+  ThreadId,
   type ThreadToolOverrides,
   type ThreadEnvMode,
   type UploadChatAttachment,
@@ -45,11 +46,13 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
+  authorizeRequest,
   currentSession,
   EnvironmentRpcUnavailableError,
   getInitialServerConfig,
   isRpcClientError,
   request,
+  requestGuarded,
   requestInSession,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
@@ -439,6 +442,24 @@ const persistAttachments = Effect.fn("EnvironmentCommands.persistAttachments")(f
     const persisted = byUpload.get(attachment);
     return persisted === undefined ? [] : [persisted];
   });
+});
+
+type ComposerMessage = Pick<
+  StartThreadTurnInput["message"],
+  "messageId" | "text" | "context" | "attachments"
+>;
+
+const persistComposerMessage = Effect.fn("EnvironmentCommands.persistComposerMessage")(function* (
+  threadId: ThreadId,
+  message: ComposerMessage,
+) {
+  const attachments = yield* persistAttachments(threadId, message.messageId, message.attachments);
+  const context = remapComposerContextAttachments(
+    message.context,
+    message.attachments,
+    attachments,
+  );
+  return { messageId: message.messageId, text: message.text, context, attachments };
 });
 
 const mutateProject = Effect.fn("EnvironmentCommands.mutateProject")(function* (
@@ -840,16 +861,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   input: StartThreadTurnInput,
 ) {
   const commandId = yield* allocateCommandId(input);
-  const attachments = yield* persistAttachments(
-    input.threadId,
-    input.message.messageId,
-    input.message.attachments,
-  );
-  const context = remapComposerContextAttachments(
-    input.message.context,
-    input.message.attachments,
-    attachments,
-  );
+  const { attachments, context } = yield* persistComposerMessage(input.threadId, input.message);
   const resend = input.resendAfterSocketLoss ?? true;
   const bootstrap = input.bootstrap?.createThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
@@ -1382,6 +1394,85 @@ export const unlinkThreadPullRequest = Effect.fn("EnvironmentCommands.unlinkThre
       ...input,
       type: "thread.pull-request.unlink",
       commandId: yield* allocateCommandId(input),
+    });
+  },
+);
+
+type CompareInput<Mode extends OrchestrationV2StartCompareInput["mode"]> = Omit<
+  Extract<OrchestrationV2StartCompareInput, { readonly mode: Mode }>,
+  "commandId" | "initialMessage"
+> &
+  CommandMetadata;
+
+export type StartCompareInput =
+  | (CompareInput<"new"> & { readonly initialMessage: ComposerMessage })
+  | (CompareInput<"fork"> & { readonly initialMessage?: ComposerMessage | undefined });
+
+export const startCompare = Effect.fn("EnvironmentCommands.startCompare")(function* (
+  input: StartCompareInput,
+) {
+  const method = ORCHESTRATION_V2_WS_METHODS.startCompare;
+  yield* authorizeRequest(method, input);
+  const commandId = yield* allocateCommandId(input);
+  if (input.mode === "new") {
+    const hostThreadId = input.hostThreadId ?? ThreadId.make(`compare:${commandId}`);
+    return yield* requestGuarded(method, {
+      ...input,
+      commandId,
+      hostThreadId,
+      initialMessage: yield* persistComposerMessage(hostThreadId, input.initialMessage),
+    });
+  }
+  return yield* requestGuarded(method, {
+    ...input,
+    commandId,
+    initialMessage:
+      input.initialMessage &&
+      (yield* persistComposerMessage(input.hostThreadId, input.initialMessage)),
+  });
+});
+
+type CompareContenderInput = ThreadCommandInput & { readonly contenderThreadId: ThreadId };
+
+export const pickCompareWinner = Effect.fn("EnvironmentCommands.pickCompareWinner")(function* (
+  input: ThreadCommandInput & { readonly winnerThreadId: ThreadId },
+) {
+  const pickCommandId = yield* allocateCommandId(input);
+  const result = yield* dispatch({
+    type: "thread.compare.pick-winner",
+    commandId: pickCommandId,
+    threadId: input.threadId,
+    winnerThreadId: input.winnerThreadId,
+  });
+  return { ...result, pickCommandId };
+});
+export const undoComparePick = Effect.fn("EnvironmentCommands.undoComparePick")(function* (
+  input: ThreadCommandInput & { readonly expectedPickCommandId: CommandId },
+) {
+  return yield* dispatch({
+    type: "thread.compare.undo-pick",
+    expectedPickCommandId: input.expectedPickCommandId,
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+  });
+});
+export const popOutCompareContender = Effect.fn("EnvironmentCommands.popOutCompareContender")(
+  function* (input: CompareContenderInput) {
+    return yield* dispatch({
+      type: "thread.compare.pop-out",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      contenderThreadId: input.contenderThreadId,
+    });
+  },
+);
+export const dropCompareContender = Effect.fn("EnvironmentCommands.dropCompareContender")(
+  function* (input: CompareContenderInput) {
+    return yield* dispatch({
+      type: "thread.compare.drop",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      contenderThreadId: input.contenderThreadId,
     });
   },
 );

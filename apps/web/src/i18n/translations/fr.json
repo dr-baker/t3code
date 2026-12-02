@@ -916,8 +916,8 @@
   "7ac52df3f6b0a072": "{minutes} min",
   "8ebe1f516687cb93": "{hours} h",
   "1c7254ae11bf7cdc": "{days} j",
-  "352655bb7a196642": "{kind, select, sideChat {{need, select, input {La discussion annexe attend une réponse} approval {La discussion annexe attend une approbation} other {La discussion annexe a besoin de vous}}} other {{need, select, input {Le sous-agent attend une réponse} approval {Le sous-agent attend une approbation} other {Le sous-agent a besoin de vous}}}}",
-  "e931fd397ade526b": "{kind, select, sideChat {{need, select, input {{count} discussions annexes attendent une réponse} approval {{count} discussions annexes attendent une approbation} other {{count} discussions annexes ont besoin de vous}}} subagent {{need, select, input {{count} sous-agents attendent une réponse} approval {{count} sous-agents attendent une approbation} other {{count} sous-agents ont besoin de vous}}} other {{need, select, input {{count} fils attendent une réponse} approval {{count} fils attendent une approbation} other {{count} fils ont besoin de vous}}}}",
+  "3aa6b4e41f935356": "{kind, select, compare {{need, select, input {Le modèle attend une réponse} approval {Le modèle attend une approbation} other {Le modèle a besoin de vous}}} sideChat {{need, select, input {La discussion annexe attend une réponse} approval {La discussion annexe attend une approbation} other {La discussion annexe a besoin de vous}}} other {{need, select, input {Le sous-agent attend une réponse} approval {Le sous-agent attend une approbation} other {Le sous-agent a besoin de vous}}}}",
+  "ed668d60137e6139": "{kind, select, compare {{need, select, input {{count} modèles attendent une réponse} approval {{count} modèles attendent une approbation} other {{count} modèles ont besoin de vous}}} sideChat {{need, select, input {{count} discussions annexes attendent une réponse} approval {{count} discussions annexes attendent une approbation} other {{count} discussions annexes ont besoin de vous}}} subagent {{need, select, input {{count} sous-agents attendent une réponse} approval {{count} sous-agents attendent une approbation} other {{count} sous-agents ont besoin de vous}}} other {{need, select, input {{count} fils attendent une réponse} approval {{count} fils attendent une approbation} other {{count} fils ont besoin de vous}}}}",
   "f7b40089dae502b6": "{total, plural, one {{live} agent sur {total} en cours} other {{live} agents sur {total} en cours}}",
   "ba1727ddc7a0a0b6": "{count, plural, one {{count} agent terminé} other {{count} agents terminés}}",
   "4dd09c829329a994": "Message en file d’attente",
@@ -2920,11 +2920,13 @@
   "158d77e7a872186e": "{count, plural, one {{count} fil désépinglé} other {{count} fils désépinglés}}",
   "5d38c668c52bc915": "{count, plural, one {{count} fil archivé} other {{count} fils archivés}}",
   "6789de8d4ecec9f8": "{count, plural, one {{count} brouillon abandonné} other {{count} brouillons abandonnés}}",
+  "58071140c40f39e3": "Gagnant sélectionné",
   "1a8ee983ab8119c7": "Clôture annulée pour {count, plural, one {{count} fil} other {{count} fils}}",
   "c57355fdd247fcb3": "Report annulé pour {count, plural, one {{count} fil} other {{count} fils}}",
   "711d9195c6ef078d": "Désépinglage annulé pour {count, plural, one {{count} fil} other {{count} fils}}",
   "2d8200d842d811b6": "Archivage annulé pour {count, plural, one {{count} fil} other {{count} fils}}",
   "9dd1db0ec5544c22": "Abandon annulé pour {count, plural, one {{count} brouillon} other {{count} brouillons}}",
+  "574e615a8c7e3626": "Comparaison de modèles restaurée",
   "992fa6e20cf2d8dc": "{shortcut} pour annuler",
   "33b29a0f59128a96": "Annuler",
   "18f6f0c65340bd1e": "{summary}, {label}",
@@ -3242,10 +3244,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3257,10 +3256,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -3380,6 +3376,8 @@
   "68a4461e56df0896": "Préparation de la saisie vocale",
   "4bc6e68c58cbb173": "Ajout du contexte joint à ce message en cours.",
   "62bf4adef45b9830": "Renvoyez quand sa puce est résolue.",
+  "39ffb21d652f3bca": "La diffusion n’envoie que des invites texte",
+  "ac0e9f5bfe124c1c": "Envoyez les pièces jointes à ce modèle ou retirez-les avant de diffuser.",
   "d0e9c30191edf07e": "Réponse à {titles}",
   "22182c7abff35fe3": "En réponse à",
   "794050bb4d783744": "Annuler la réponse",
@@ -3495,6 +3493,55 @@
   "890b662798f00182": "Aucune sortie.",
   "346e42415ac6d374": "Sortie antérieure non affichée",
   "1f096fe18e675975": "Plus de commandes de la zone de saisie",
+  "9e56f52e8b70439c": "Impossible de démarrer la comparaison de modèles.",
+  "42fb701a598181c7": "Certains modèles n’ont pas pu démarrer",
+  "d400e303d81d89b1": "Envoyez cette invite immédiatement à tous les modèles sélectionnés, ou laissez vide pour saisir dans chaque colonne…",
+  "5027df740d24d066": "Comparer des modèles depuis ce tour",
+  "a78a5daf1ceba638": "Dupliquez cette conversation en colonnes de modèles côte à côte sous ce fil. Choisissez un gagnant ou détachez une branche à tout moment.",
+  "b01b4243c857ff75": [
+    "Choisissez ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "–",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " modèles"
+  ],
+  "8d8aabc001c6ffc2": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " sélectionnés"
+  ],
+  "00bdc155299a3460": "Aucun fournisseur prêt trouvé dans cet environnement.",
+  "c0b7320673cee145": "Worktree séparé par modèle",
+  "b232fae7bff7978f": [
+    "Créez une branche par modèle depuis ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " pour éviter tout conflit de code."
+  ],
+  "dfb9febef4381c63": "Première invite (facultatif)",
+  "eaebc7e458adf656": [
+    "Comparer ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " modèles"
+  ],
   "c1faef1435412551": "Image jointe",
   "6bf404d068867eba": "La pièce jointe du brouillon risque de ne pas être conservée",
   "d34bfcfec9cf90ef": "Préparation",
@@ -3601,6 +3648,9 @@
   "dee2b3b21ed86aa8": "Cliquez pour mettre en file d’attente, {modifier}-clic ou {shortcut} pour réorienter",
   "35e0b8f7418b4a86": "Cliquez pour mettre en file d’attente, {modifier}-clic pour réorienter",
   "eed080cf5eb25bfd": "Résumer {tokens} tokens d’historique, puis envoyer",
+  "b235a03e85e3758d": "Envoyer aux {count} modèles",
+  "a0595175abd21469": "Tous ({count})",
+  "adc3d8d77277ae32": "Envoyer aux {count} modèles ({modifier}+Maj+Entrée)",
   "e4116d7f64a6f593": "Compacter {tokens} tokens d’historique avant l’envoi",
   "d6143c122719b099": "Garder",
   "7335dc479a68818e": "Compacter",
@@ -4506,9 +4556,11 @@
   "3c7763243445b28d": "Arrêter le serveur",
   "991cc9fb37606c91": "(réponse vide)",
   "36e4b8d2db087296": "Créer un fork depuis cette réponse",
+  "7ea08d3a7fd778a8": "Comparer des modèles depuis cette réponse",
   "4c31c24e9cbabe31": "Fork de {title}",
   "c92a0bab54261695": "Répondre à cette réponse",
   "f6958f38dc87c712": "Créer un fork depuis cette réponse",
+  "9d74386859696c7d": "Comparer des modèles depuis cette réponse",
   "72f8e14b1246d224": "Répondre à cette réponse",
   "01d7728e893c281d": "Aller au message : {text}",
   "e5428a0daffa236c": "Message de l’utilisateur",
@@ -5730,6 +5782,27 @@
   "b3a779a7cf9fccab": "Ouvrez une discussion pour ce projet et réessayez.",
   "e3796d26e9912913": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
   "4ff72c2acc7f6656": "Chargement…",
+  "69c4909bc8acbb0b": "Inspecter les modifications de ce modèle dans le panneau diff",
+  "671d1bc91d0ad172": "Choisir",
+  "c55aba6a39f4550d": "Détacher en fil autonome",
+  "81ef406031a3e40e": "Retirer de la comparaison",
+  "bb3003e1dbea4853": "Impossible d’envoyer aux modèles",
+  "4b3987b2fbc19e22": "Envoyé à {sent} sur {total} modèles",
+  "457bb9b856586e01": "Renvoyez pour réessayer uniquement les modèles en échec.",
+  "011457014152c6d9": "Impossible de choisir le gagnant",
+  "876755973abba13e": "Impossible d'annuler la sélection du gagnant",
+  "84eccdaa4d8f3c01": "Impossible de détacher le fil",
+  "74475e2a8549b514": "Détaché dans la barre latérale",
+  "b2be70822d55f16a": "Open",
+  "ce7b0583d0b17907": "Impossible de retirer le modèle",
+  "6b9981ab5c38e22d": "Afficher/masquer le panneau diff du modèle actif",
+  "577c67a71cc458dd": "Afficher/masquer le panneau fichiers du modèle actif",
+  "8913bcbb04d23ba2": "Ouvrir le terminal pour le modèle actif",
+  "616f455b68bb880d": "Ouvrir le navigateur pour le modèle actif",
+  "934fb9d47dfc1ec4": "Comparaison de modèles",
+  "e9a978b71bf48101": "Comparer les modèles",
+  "cfadc17cd3ded991": "Approbation",
+  "25971e402fcc1858": "Saisie",
   "69858f722a57708c": "Rechercher dans les fichiers de {projectName}",
   "e1e1094e43a5f3d7": "{error} Cliquez pour réessayer.",
   "ddb58ada5516a46d": "Fichiers de {projectName}",
@@ -8161,6 +8234,37 @@
     "."
   ],
   "a697d09d9d25dd04": "Prêt",
+  "bba3a820a075dfa5": "Inspecter les modifications de ce modèle dans le panneau diff",
+  "616ecacd66894b84": "Choisir le gagnant : promouvoir dans la barre latérale et classer les autres",
+  "40cb01930918647b": "Choisir",
+  "0b427c3b929814c7": "Détacher dans son propre fil de la barre latérale",
+  "08bab03749a24189": "Retirer le modèle de la comparaison",
+  "575b37cfdf44be7f": "Diff (modèle actif)",
+  "7dc336383400ee73": "Fichiers (modèle actif)",
+  "96fc85cc6df632eb": "Terminal (modèle actif)",
+  "0fd47f79e1770a13": "Navigateur (modèle actif)",
+  "7aafc6e12e3d1137": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " prêts"
+  ],
+  "47d185131e7b4785": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " modèles"
+  ],
   "71adc93e24141120": "Vérification...",
   "adb02e7b08c65a4a": "Continuer avec ChatGPT",
   "ad6392ce4488c5dc": "Utiliser la CLI existante",
@@ -12232,6 +12336,7 @@
   "1bc189242bfa159d": "{count, plural, =1 {Désépinglé,} other {{count} désépinglés,}}",
   "0cb1701d57cffefc": "{count, plural, =1 {Archivé,} other {{count} archivés,}}",
   "3cb98bdea58716bf": "{count, plural, =1 {Abandonné,} other {{count} abandonnés,}}",
+  "80804877aaae2929": "Sélectionné,",
   "d941432304b69645": "redémarre dans {seconds} s",
   "f511b80e4fa895b8": "redémarrage",
   "c85d558b9b692fd1": "téléchargement",

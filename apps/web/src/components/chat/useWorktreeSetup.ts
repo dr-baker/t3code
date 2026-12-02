@@ -22,6 +22,18 @@ import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setu
 // Share in-flight preparation retries across ChatView instances.
 const retryingWorkspacePreparationRunIds = new Set<RunId>();
 
+export function useRetryWorkspacePreparation(threadRef: ScopedThreadRef | null) {
+  const retryWorkspacePreparation = useAtomCommand(threadEnvironment.retryWorkspacePreparation);
+  return useStableCallback((runId: RunId) => {
+    if (!threadRef || retryingWorkspacePreparationRunIds.has(runId)) return;
+    retryingWorkspacePreparationRunIds.add(runId);
+    void retryWorkspacePreparation({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, runId },
+    }).finally(() => retryingWorkspacePreparationRunIds.delete(runId));
+  });
+}
+
 export function useWorktreeSetup(input: {
   readonly routeThreadRef: ScopedThreadRef;
   // Use the draft id until promotion: bootstrap rotates the thread id.
@@ -50,7 +62,7 @@ export function useWorktreeSetup(input: {
   const cancelWorktreeSetup = useAtomCommand(vcsEnvironment.cancelWorktreeSetup, {
     reportFailure: false,
   });
-  const retryWorkspacePreparation = useAtomCommand(threadEnvironment.retryWorkspacePreparation);
+  const retryPreparation = useRetryWorkspacePreparation(threadRef);
   const storeEnsureTerminal = useTerminalUiStateStore((state) => state.ensureTerminal);
   const [startedSetup, setStartedSetup] = useState<{
     readonly environmentId: EnvironmentId;
@@ -114,7 +126,9 @@ export function useWorktreeSetup(input: {
 
   const retryableRunIdsKey = [
     ...workspacePreparationRetryRunIds(
-      serverProjection?.runs ?? [],
+      serverProjection?.thread.archivedAt === null && serverProjection.thread.deletedAt === null
+        ? serverProjection.runs
+        : [],
       serverProjection?.turnItems ?? [],
     ),
   ].join("\n");
@@ -140,14 +154,6 @@ export function useWorktreeSetup(input: {
       input: { threadId: worktreeSetup.threadId },
     });
     return result._tag === "Success" && result.value.cancelled;
-  });
-  const retryPreparation = useStableCallback((runId: RunId) => {
-    if (!threadRef || retryingWorkspacePreparationRunIds.has(runId)) return;
-    retryingWorkspacePreparationRunIds.add(runId);
-    void retryWorkspacePreparation({
-      environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, runId },
-    }).finally(() => retryingWorkspacePreparationRunIds.delete(runId));
   });
   // Failed bootstrap deletes threads and terminals; expose terminals only for active threads.
   const setupThreadRef =

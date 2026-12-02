@@ -52,6 +52,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  Columns2Icon,
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
@@ -1510,6 +1511,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
   );
+  const compareBadge =
+    thread.compareRollup !== null ? (
+      <span
+        data-testid="sidebar-compare-badge"
+        className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 font-medium text-2xs text-primary tabular-nums"
+      >
+        <Columns2Icon aria-hidden className="size-3" />
+        {thread.compareRollup.activeCount > 0
+          ? `${thread.compareRollup.readyCount}/${thread.compareRollup.totalCount}`
+          : thread.compareRollup.totalCount}
+      </span>
+    ) : null;
 
   const environmentIcon = (
     <EnvironmentMachineIcon
@@ -1893,6 +1906,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {title}
             {multiline ? titleLineItems : null}
             {pinIndicator}
+            {compareBadge}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2137,6 +2151,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
+              {compareBadge}
               {watchBadge}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}

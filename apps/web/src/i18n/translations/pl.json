@@ -916,8 +916,8 @@
   "7ac52df3f6b0a072": "{minutes}m",
   "8ebe1f516687cb93": "{hours}h",
   "1c7254ae11bf7cdc": "{days}d",
-  "352655bb7a196642": "{kind, select, sideChat {{need, select, input {Czat boczny wymaga odpowiedzi} approval {Czat boczny wymaga zatwierdzenia} other {Czat boczny potrzebuje Ciebie}}} other {{need, select, input {Subagent wymaga odpowiedzi} approval {Subagent wymaga zatwierdzenia} other {Subagent potrzebuje Ciebie}}}}",
-  "e931fd397ade526b": "{kind, select, sideChat {{need, select, input {{count} czaty boczne wymagają odpowiedzi} approval {{count} czaty boczne wymagają zatwierdzenia} other {{count} czaty boczne potrzebują Ciebie}}} subagent {{need, select, input {{count} subagenty wymagają odpowiedzi} approval {{count} subagenty wymagają zatwierdzenia} other {{count} subagenty potrzebują Ciebie}}} other {{need, select, input {{count} wątki wymagają odpowiedzi} approval {{count} wątki wymagają zatwierdzenia} other {{count} wątki potrzebują Ciebie}}}}",
+  "3aa6b4e41f935356": "{kind, select, compare {{need, select, input {Model czeka na odpowiedź} approval {Model czeka na zatwierdzenie} other {Model wymaga uwagi}}} sideChat {{need, select, input {Czat boczny wymaga odpowiedzi} approval {Czat boczny wymaga zatwierdzenia} other {Czat boczny potrzebuje Ciebie}}} other {{need, select, input {Subagent wymaga odpowiedzi} approval {Subagent wymaga zatwierdzenia} other {Subagent potrzebuje Ciebie}}}}",
+  "ed668d60137e6139": "{kind, select, compare {{need, select, input {Modele oczekujące na odpowiedź: {count}} approval {Modele oczekujące na zatwierdzenie: {count}} other {Modele wymagające uwagi: {count}}}} sideChat {{need, select, input {{count} czaty boczne wymagają odpowiedzi} approval {{count} czaty boczne wymagają zatwierdzenia} other {{count} czaty boczne potrzebują Ciebie}}} subagent {{need, select, input {{count} subagenty wymagają odpowiedzi} approval {{count} subagenty wymagają zatwierdzenia} other {{count} subagenty potrzebują Ciebie}}} other {{need, select, input {{count} wątki wymagają odpowiedzi} approval {{count} wątki wymagają zatwierdzenia} other {{count} wątki potrzebują Ciebie}}}}",
   "f7b40089dae502b6": "{total, plural, one {{live} z {total} agenta pracuje} few {{live} z {total} agentów pracuje} many {{live} z {total} agentów pracuje} other {{live} z {total} agentów pracuje}}",
   "ba1727ddc7a0a0b6": "{count, plural, one {{count} agent gotowy} few {{count} agenci gotowi} many {{count} agentów gotowych} other {{count} agentów gotowych}}",
   "4dd09c829329a994": "Wiadomość w kolejce",
@@ -2919,11 +2919,13 @@
   "158d77e7a872186e": "Odpięto {count, plural, one {{count} wątek} few {{count} wątki} many {{count} wątków} other {{count} wątków}}",
   "5d38c668c52bc915": "Zarchiwizowano {count, plural, one {{count} wątek} few {{count} wątki} many {{count} wątków} other {{count} wątków}}",
   "6789de8d4ecec9f8": "Odrzucono {count, plural, one {{count} szkic} few {{count} szkice} many {{count} szkiców} other {{count} szkiców}}",
+  "58071140c40f39e3": "Wybrano zwycięzcę",
   "1a8ee983ab8119c7": "Cofnięto dokończenie {count, plural, one {{count} wątku} few {{count} wątków} many {{count} wątków} other {{count} wątków}}",
   "c57355fdd247fcb3": "Cofnięto uśpienie {count, plural, one {{count} wątku} few {{count} wątków} many {{count} wątków} other {{count} wątków}}",
   "711d9195c6ef078d": "Cofnięto odpięcie {count, plural, one {{count} wątku} few {{count} wątków} many {{count} wątków} other {{count} wątków}}",
   "2d8200d842d811b6": "Cofnięto archiwizację {count, plural, one {{count} wątku} few {{count} wątków} many {{count} wątków} other {{count} wątków}}",
   "9dd1db0ec5544c22": "Cofnięto odrzucenie {count, plural, one {{count} szkicu} few {{count} szkiców} many {{count} szkiców} other {{count} szkiców}}",
+  "574e615a8c7e3626": "Przywrócono porównanie modeli",
   "992fa6e20cf2d8dc": "{shortcut}, aby cofnąć",
   "33b29a0f59128a96": "Cofnij",
   "18f6f0c65340bd1e": "{summary}, {label}",
@@ -3241,10 +3243,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "na komputerze, który otworzył tę stronę"
-      ]
+      "c": [" ", "na komputerze, który otworzył tę stronę"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3256,10 +3255,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· dostęp otrzymuje każdy, kto go uruchamia"
-      ]
+      "c": [" ", "· dostęp otrzymuje każdy, kto go uruchamia"]
     }
   ],
   "c54cc9c75db9dc58": "Zatwierdzaj tylko logowanie, które właśnie rozpocząłeś.",
@@ -3379,6 +3375,8 @@
   "68a4461e56df0896": "Przygotowywanie wprowadzania głosowego",
   "4bc6e68c58cbb173": "Nadal trwa dołączanie załączonego kontekstu do tej wiadomości.",
   "62bf4adef45b9830": "Wyślij ponownie, gdy jego kafelek będzie gotowy.",
+  "39ffb21d652f3bca": "Do wszystkich modeli można wysłać tylko tekst",
+  "ac0e9f5bfe124c1c": "Wyślij załączniki do tego modelu lub usuń je przed wysłaniem do wszystkich.",
   "d0e9c30191edf07e": "Odpowiadanie na {titles}",
   "22182c7abff35fe3": "Odpowiadanie na",
   "794050bb4d783744": "Anuluj odpowiedź",
@@ -3494,6 +3492,55 @@
   "890b662798f00182": "Brak wyjścia.",
   "346e42415ac6d374": "Wcześniejsze wyjście niewyświetlone",
   "1f096fe18e675975": "Więcej kontrolek kompozytora",
+  "9e56f52e8b70439c": "Nie udało się rozpocząć porównania modeli.",
+  "42fb701a598181c7": "Nie udało się uruchomić niektórych modeli",
+  "d400e303d81d89b1": "Wyślij polecenie od razu do wszystkich wybranych modeli lub zostaw to pole puste, aby pisać w każdej kolumnie osobno…",
+  "5027df740d24d066": "Porównaj modele od tej tury",
+  "a78a5daf1ceba638": "Od tego miejsca każdy model prowadzi rozmowę w osobnej kolumnie. W dowolnej chwili możesz wybrać zwycięzcę lub wydzielić osobny wątek.",
+  "b01b4243c857ff75": [
+    "Wybierz ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "–",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " modeli"
+  ],
+  "8d8aabc001c6ffc2": [
+    "Wybrano: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "00bdc155299a3460": "Brak gotowych dostawców w tym środowisku.",
+  "c0b7320673cee145": "Osobne drzewo robocze dla każdego modelu",
+  "b232fae7bff7978f": [
+    "Utwórz dla każdego modelu osobną gałąź na podstawie ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", aby zmiany w kodzie na siebie nie nachodziły."
+  ],
+  "dfb9febef4381c63": "Pierwsze polecenie (opcjonalnie)",
+  "eaebc7e458adf656": [
+    "Porównaj modele (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
   "c1faef1435412551": "Załącznik obrazu",
   "6bf404d068867eba": "Załącznik szkicu może nie zostać zachowany",
   "d34bfcfec9cf90ef": "Przygotowywanie",
@@ -3600,6 +3647,9 @@
   "dee2b3b21ed86aa8": "Kliknij, aby dodać do kolejki; {modifier}+klik albo {shortcut}, aby sterować",
   "35e0b8f7418b4a86": "Kliknij, aby dodać do kolejki; {modifier}+klik, aby sterować",
   "eed080cf5eb25bfd": "Podsumuj {tokens} tokenów historii, a następnie wyślij",
+  "b235a03e85e3758d": "Wyślij do wszystkich modeli ({count})",
+  "a0595175abd21469": "Wszystkie ({count})",
+  "adc3d8d77277ae32": "Wyślij do wszystkich modeli ({count}) ({modifier}+Shift+Enter)",
   "e4116d7f64a6f593": "Skompaktuj {tokens} tokenów historii przed wysłaniem",
   "d6143c122719b099": "Zachowaj",
   "7335dc479a68818e": "Skompaktuj",
@@ -4479,9 +4529,11 @@
   "3c7763243445b28d": "Zatrzymaj serwer",
   "991cc9fb37606c91": "(pusta odpowiedź)",
   "36e4b8d2db087296": "Forkuj z tej odpowiedzi",
+  "7ea08d3a7fd778a8": "Porównaj modele od tej odpowiedzi",
   "4c31c24e9cbabe31": "Fork: {title}",
   "c92a0bab54261695": "Odpowiedz na tę odpowiedź",
   "f6958f38dc87c712": "Forkuj z tej odpowiedzi",
+  "9d74386859696c7d": "Porównaj modele od tej odpowiedzi",
   "72f8e14b1246d224": "Odpowiedz na tę odpowiedź",
   "01d7728e893c281d": "Przejdź do wiadomości: {text}",
   "e5428a0daffa236c": "Wiadomość użytkownika",
@@ -5694,6 +5746,27 @@
   "b3a779a7cf9fccab": "Otwórz czat dla tego projektu i spróbuj ponownie.",
   "e3796d26e9912913": "Czat nie jest teraz gotowy do przyjmowania danych wejściowych.",
   "4ff72c2acc7f6656": "Wczytywanie…",
+  "69c4909bc8acbb0b": "Zobacz zmiany tego modelu w panelu różnic",
+  "671d1bc91d0ad172": "Wybierz",
+  "c55aba6a39f4550d": "Wydziel jako osobny wątek",
+  "81ef406031a3e40e": "Usuń z porównania",
+  "bb3003e1dbea4853": "Nie udało się wysłać do modeli",
+  "4b3987b2fbc19e22": "Liczba modeli, do których wysłano wiadomość: {sent} z {total}",
+  "457bb9b856586e01": "Wyślij ponownie, aby ponowić próbę tylko dla modeli, które nie otrzymały wiadomości.",
+  "011457014152c6d9": "Nie udało się wybrać zwycięzcy",
+  "876755973abba13e": "Nie udało się cofnąć wyboru zwycięzcy",
+  "84eccdaa4d8f3c01": "Nie udało się wydzielić wątku",
+  "74475e2a8549b514": "Wątek przeniesiono na pasek boczny",
+  "b2be70822d55f16a": "Otwórz",
+  "ce7b0583d0b17907": "Nie udało się usunąć modelu",
+  "6b9981ab5c38e22d": "Pokaż lub ukryj różnice dla wybranego modelu",
+  "577c67a71cc458dd": "Pokaż lub ukryj pliki wybranego modelu",
+  "8913bcbb04d23ba2": "Otwórz terminal wybranego modelu",
+  "616f455b68bb880d": "Otwórz przeglądarkę dla wybranego modelu",
+  "934fb9d47dfc1ec4": "Porównanie modeli",
+  "e9a978b71bf48101": "Porównaj modele",
+  "cfadc17cd3ded991": "Zatwierdzenie",
+  "25971e402fcc1858": "Odpowiedź",
   "69858f722a57708c": "Szukaj plików {projectName}",
   "e1e1094e43a5f3d7": "{error} Kliknij, aby ponowić próbę.",
   "ddb58ada5516a46d": "Pliki {projectName}",
@@ -8130,6 +8203,37 @@
     "."
   ],
   "a697d09d9d25dd04": "Gotowe",
+  "bba3a820a075dfa5": "Zobacz zmiany tego modelu w panelu różnic",
+  "616ecacd66894b84": "Wybierz zwycięzcę: przenieś jego wątek na pasek boczny i zakończ pozostałe",
+  "40cb01930918647b": "Wybierz",
+  "0b427c3b929814c7": "Wydziel w osobnym wątku na pasku bocznym",
+  "08bab03749a24189": "Usuń model z porównania",
+  "575b37cfdf44be7f": "Różnice (wybrany model)",
+  "7dc336383400ee73": "Pliki (wybrany model)",
+  "96fc85cc6df632eb": "Terminal (wybrany model)",
+  "0fd47f79e1770a13": "Przeglądarka (wybrany model)",
+  "7aafc6e12e3d1137": [
+    "Gotowe: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "47d185131e7b4785": [
+    "Modele: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "71adc93e24141120": "Sprawdzanie...",
   "adb02e7b08c65a4a": "Kontynuuj z ChatGPT",
   "ad6392ce4488c5dc": "Użyj istniejącego CLI",
@@ -12204,6 +12308,7 @@
   "1bc189242bfa159d": "{count, plural, =1 {Odpięte,} few {Odpięte {count},} many {Odpięte {count},} other {Odpięte {count},}}",
   "0cb1701d57cffefc": "{count, plural, =1 {Zarchiwizowane,} few {Zarchiwizowane {count},} many {Zarchiwizowane {count},} other {Zarchiwizowane {count},}}",
   "3cb98bdea58716bf": "{count, plural, =1 {Odrzucone,} few {Odrzucone {count},} many {Odrzucone {count},} other {Odrzucone {count},}}",
+  "80804877aaae2929": "Wybrano,",
   "d941432304b69645": "uruchamia się ponownie za {seconds} s",
   "f511b80e4fa895b8": "ponowne uruchamianie",
   "c85d558b9b692fd1": "pobieranie",

@@ -60,6 +60,7 @@ function Launcher(props: { keys: string; received: string[] }) {
 // The chat's shortcut listener registers when the chat mounts, so a launcher that opens
 // later registers after it. Tests mount the chat first and add the launcher by rerendering.
 function Chat(props: {
+  enabled?: boolean;
   composerKeys: string[];
   launcher?: { keys: string; received: string[] };
   finds?: string[];
@@ -70,11 +71,13 @@ function Chat(props: {
   scriptsRan?: string[];
 }) {
   useChatShortcuts({
-    enabled: true,
+    enabled: props.enabled ?? true,
     keybindings: [
       ctrl("f", "chat.find"),
       ctrl("m", "modelPicker.toggle", true),
       ctrl("x", "thread.stop", true),
+      ctrl("j", "terminal.new"),
+      ctrl("b", "rightPanel.toggle"),
     ],
     scriptKeybindings: props.scriptKeybindings ?? [],
     getShortcutContext: () => shortcutContext,
@@ -103,6 +106,23 @@ function Chat(props: {
 
 // router: false because the chat shortcuts and the launcher stand-in never navigate.
 const options = { router: false } as const;
+
+it("routes panel and terminal shortcuts to the focused comparison column", async () => {
+  const first: string[] = [];
+  const second: string[] = [];
+  const columns = (focusFirst: boolean) => (
+    <>
+      <Chat enabled={focusFirst} scriptsRan={first} composerKeys={[]} />
+      <Chat enabled={!focusFirst} scriptsRan={second} composerKeys={[]} />
+    </>
+  );
+  await using screen = await render(columns(true), options);
+  await userEvent.keyboard("{Control>}j{/Control}");
+  await screen.rerender(columns(false));
+  await userEvent.keyboard("{Control>}b{/Control}");
+  expect(first).toEqual(["terminal.new"]);
+  expect(second).toEqual(["rightPanel.toggle"]);
+});
 
 it("leaves the launcher's letters to the launcher, in either case", async () => {
   const composerKeys: string[] = [];
