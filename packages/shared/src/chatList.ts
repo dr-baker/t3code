@@ -41,14 +41,84 @@ export function resolveChatListAnchoredEndSpace<Item, AnchorId>(
   return undefined;
 }
 
-export function isChatListRowAboveViewport(
+const FINAL_RESPONSE_JUMP_THRESHOLDS = {
+  minHiddenAbovePx: 160,
+  hiddenAboveViewportFraction: 0.35,
+  openingVisibleTopMarginPx: 16,
+  openingVisibleViewportFraction: 0.75,
+} as const;
+
+export type FinalResponseJumpState =
+  | { readonly kind: "idle" }
+  | { readonly kind: "offered"; readonly key: string }
+  | { readonly kind: "seen"; readonly key: string };
+
+export function finalResponseReadingKey(
+  threadKey: string,
+  rowId: string,
+  rewrite?: { readonly threadId: string; readonly runId: string },
+) {
+  return JSON.stringify([threadKey, rowId, rewrite?.threadId, rewrite?.runId]);
+}
+
+export function readChatListRowHiddenAbovePx(
   list: {
+    getState(): { indexByKey(key: string): number | undefined; sizeAtIndex(index: number): number };
     anchorVisibleContent(options: { key: string; hold: false }): { offset: number } | undefined;
   },
   key: string,
   topInset = 0,
-): boolean {
+): number | null {
   const anchor = list.anchorVisibleContent({ key, hold: false });
-  // List and viewport offsets can round to different device pixels.
-  return anchor !== undefined && anchor.offset + topInset > 1;
+  if (!anchor) return null;
+  const state = list.getState();
+  const index = state.indexByKey(key);
+  return index === undefined ? null : Math.min(anchor.offset + topInset, state.sizeAtIndex(index));
+}
+
+export function stepFinalResponseJumpState(input: {
+  readonly state: FinalResponseJumpState;
+  readonly responseKey: string | null;
+  readonly hiddenAbovePx: number | null;
+  readonly userNavigating?: boolean;
+  readonly visibleViewportHeight: number;
+}): { readonly state: FinalResponseJumpState; readonly visible: boolean } {
+  const { responseKey, hiddenAbovePx, visibleViewportHeight } = input;
+  if (responseKey === null) {
+    return { state: { kind: "idle" }, visible: false };
+  }
+
+  const current: FinalResponseJumpState =
+    input.state.kind !== "idle" && input.state.key !== responseKey ? { kind: "idle" } : input.state;
+
+  if (hiddenAbovePx === null || visibleViewportHeight <= 0) {
+    return { state: current, visible: false };
+  }
+
+  if (current.kind === "seen") {
+    return { state: current, visible: false };
+  }
+
+  const showThreshold = Math.max(
+    FINAL_RESPONSE_JUMP_THRESHOLDS.minHiddenAbovePx,
+    Math.round(visibleViewportHeight * FINAL_RESPONSE_JUMP_THRESHOLDS.hiddenAboveViewportFraction),
+  );
+  const isFarAbove = hiddenAbovePx > showThreshold;
+  const isOpeningInView =
+    hiddenAbovePx <= FINAL_RESPONSE_JUMP_THRESHOLDS.openingVisibleTopMarginPx &&
+    -hiddenAbovePx <
+      visibleViewportHeight * FINAL_RESPONSE_JUMP_THRESHOLDS.openingVisibleViewportFraction;
+
+  if (isOpeningInView && (current.kind === "offered" || input.userNavigating)) {
+    return { state: { kind: "seen", key: responseKey }, visible: false };
+  }
+  if (current.kind === "offered") {
+    return { state: current, visible: isFarAbove };
+  }
+
+  if (isFarAbove) {
+    return { state: { kind: "offered", key: responseKey }, visible: true };
+  }
+
+  return { state: current, visible: false };
 }

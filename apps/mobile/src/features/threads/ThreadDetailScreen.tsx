@@ -1016,7 +1016,10 @@ function ThreadDetailBody(
   const showWorkingControl = floatingStatus !== null;
   const showScrollControls = !props.draftMode && contentPresentationKind === "ready";
   const visibleFinalResponseTarget =
-    showScrollControls && finalResponseTarget?.threadKey === selectedThreadKey
+    showScrollControls &&
+    !isKeyboardVisible &&
+    finalResponseJump?.kind !== "positioning" &&
+    finalResponseTarget?.threadKey === selectedThreadKey
       ? finalResponseTarget
       : null;
   const showFloatingControl =
@@ -1761,6 +1764,7 @@ function ThreadDetailBody(
                   onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
                   contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
                   keyboardOffset={composerKeyboardOffset}
+                  keyboardVisible={isKeyboardVisible}
                   sendingWithKeyboard={sendingWithKeyboard}
                   fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
                   contentBottomInset={

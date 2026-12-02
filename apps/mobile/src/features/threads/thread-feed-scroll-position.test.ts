@@ -1,5 +1,8 @@
+import { MessageId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import type { GroupedThreadFeedRow } from "./pending-thread-feed";
 import {
+  resolveThreadFeedFinalResponse,
   resolveThreadFeedSubmissionAnchor,
   resolveThreadWorkGroupInitialScroll,
 } from "./thread-feed-scroll-position";
@@ -93,5 +96,112 @@ describe("resolveThreadFeedSubmissionAnchor", () => {
         queuedMessageCount: 0,
       }),
     ).toBeNull();
+  });
+});
+
+function messageRow(input: {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+  readonly runId?: RunId | null;
+  readonly streaming?: boolean;
+}): GroupedThreadFeedRow {
+  return {
+    type: "message",
+    id: input.id,
+    createdAt: "2026-11-30T00:00:00.000Z",
+    userMessageGrouping: {
+      groupedWithPrevious: false,
+      groupedWithNext: false,
+      continuesSteer: false,
+    },
+    message: {
+      id: MessageId.make(input.id),
+      role: input.role,
+      text: input.text,
+      attachments: [],
+      visibility: "local",
+      sourceThreadId: ThreadId.make("thread-1"),
+      runId: input.runId ?? null,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      updatedAt: "2026-11-30T00:00:00.000Z",
+      streaming: input.streaming ?? false,
+    },
+  };
+}
+
+describe("resolveThreadFeedFinalResponse", () => {
+  it("targets the latest turn's completed final response and stops at a newer user message", () => {
+    const run1 = RunId.make("run-1");
+    const run2 = RunId.make("run-2");
+    const firstTurn: ReadonlyArray<GroupedThreadFeedRow> = [
+      messageRow({ id: "u1", role: "user", text: "Question 1", runId: run1 }),
+      messageRow({ id: "a1", role: "assistant", text: "Answer 1", runId: run1 }),
+    ];
+
+    expect(
+      resolveThreadFeedFinalResponse({
+        rows: firstTurn,
+        runlessWorkActive: false,
+        latestRunId: run1,
+        unsettledTurnId: null,
+        terminalAssistantMessageIds: new Set(["a1"]),
+      }),
+    ).toMatchObject({ id: "a1" });
+
+    expect(
+      resolveThreadFeedFinalResponse({
+        rows: [
+          ...firstTurn,
+          messageRow({ id: "u2", role: "user", text: "Question 2", runId: run2 }),
+        ],
+        runlessWorkActive: false,
+        latestRunId: run2,
+        unsettledTurnId: run2,
+        terminalAssistantMessageIds: new Set(["a1"]),
+      }),
+    ).toBeUndefined();
+
+    expect(
+      resolveThreadFeedFinalResponse({
+        rows: firstTurn,
+        runlessWorkActive: false,
+        latestRunId: run2,
+        unsettledTurnId: run2,
+        terminalAssistantMessageIds: new Set(["a1"]),
+      }),
+    ).toBeUndefined();
+  });
+  it("ignores a selected rewrite after a newer userless run finishes", () => {
+    const source = RunId.make("source");
+    const newer = RunId.make("continuation");
+    const selected = {
+      threadId: ThreadId.make("child"),
+      runId: RunId.make("rewrite"),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+    };
+    const rows = [
+      {
+        type: "rewrite",
+        id: "rewrite:source",
+        createdAt: "2026-11-30T00:00:00.000Z",
+        runId: source,
+        selected,
+        group: { candidates: [selected], selectedThreadId: selected.threadId },
+        userMessageGrouping: {
+          groupedWithPrevious: false,
+          groupedWithNext: false,
+          continuesSteer: false,
+        },
+      },
+    ] satisfies GroupedThreadFeedRow[];
+    const input = {
+      rows,
+      unsettledTurnId: null,
+      runlessWorkActive: false,
+      terminalAssistantMessageIds: new Set<string>(),
+    };
+    expect(resolveThreadFeedFinalResponse({ ...input, latestRunId: source })).toBe(rows[0]);
+    expect(resolveThreadFeedFinalResponse({ ...input, latestRunId: newer })).toBeUndefined();
   });
 });

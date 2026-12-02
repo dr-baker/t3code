@@ -2,16 +2,24 @@ import type { SubagentPillSegment } from "@t3tools/client-runtime/state/thread-s
 import { GlassContainer, GlassView } from "expo-glass-effect";
 import { useGT } from "gt-react-native";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { type LayoutChangeEvent, Pressable, useWindowDimensions, View } from "react-native";
+import {
+  type LayoutChangeEvent,
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import Animated, {
   Easing,
   FadeIn,
   FadeOut,
   ReduceMotion,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { withUniwind } from "uniwind";
@@ -24,9 +32,9 @@ import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { BrowserPreviewButton } from "../browser/browser-preview-button";
 import { DevicePreviewButton } from "../devices/device-preview-button";
 import type { FloatingStatusAction, FloatingWorkingStatus } from "./floating-working-status";
+import { SCROLL_CHROME_MOTION } from "./use-thread-scroll-controls";
 import { ShimmeringWorkContent } from "./thread-work-log";
 
-const CONTROL_HEIGHT = 38.5;
 const CONTROL_GAP = 8;
 const COMPOSER_CAPSULE_INSET = 6;
 const GLASS_MERGE_SPACING = 12;
@@ -37,9 +45,18 @@ const CONTROL_TIMING = {
   easing: Easing.out(Easing.cubic),
   reduceMotion: ReduceMotion.System,
 } as const;
-const CONTROL_ROW_GAP = 14;
-const SCROLL_ARROW_SLOT = 44 + 16;
-const CONTROL_SEPARATION = (CONTROL_ROW_GAP + CONTROL_HEIGHT) / 2;
+const SCROLL_ARROW_SPRING = {
+  duration: SCROLL_CHROME_MOTION.revealDurationMs,
+  dampingRatio: SCROLL_CHROME_MOTION.dampingRatio,
+  clamp: { min: 0, max: 1 },
+  reduceMotion: ReduceMotion.System,
+} as const;
+const CONTROL_GROUP_GAP = 16;
+const SCROLL_ARROW_SIZE = Platform.OS === "android" ? 48 : 44;
+const SCROLL_ARROW_DIVIDER_WIDTH = 1;
+const STANDALONE_ARROW_TRAVEL = 16;
+const STANDALONE_ARROW_MIN_SCALE = 0.84;
+const SCROLL_ARROW_SLOT_MIN_SCALE = 0.72;
 const LABEL_ENTERING = FadeIn.duration(160).delay(80).reduceMotion(ReduceMotion.System);
 const LABEL_EXITING = FadeOut.duration(100).reduceMotion(ReduceMotion.System);
 
@@ -57,7 +74,7 @@ function settleWidth(next: number) {
   return (current: number) => (Math.abs(current - next) < 1 ? current : next);
 }
 
-const CONTROL_OVERLAY_OFFSET = CONTROL_HEIGHT + CONTROL_GAP - COMPOSER_CAPSULE_INSET;
+const CONTROL_OVERLAY_OFFSET = SCROLL_ARROW_SIZE + CONTROL_GAP - COMPOSER_CAPSULE_INSET;
 export const FLOATING_WORKING_CONTROL_COVERAGE = CONTROL_OVERLAY_OFFSET + CONTROL_GAP;
 
 export function FloatingWorkingControl(props: {
@@ -97,24 +114,22 @@ export function FloatingWorkingControl(props: {
   const [previewWidth, setPreviewWidth] = useState(0);
   const agents = props.agents;
   const hasAgents = agents !== null;
-  const visibleArrows = [
-    ...(props.onScrollToFinalResponse
-      ? [{ direction: "up" as const, onPress: props.onScrollToFinalResponse }]
-      : []),
-    ...(props.showScrollToEnd
-      ? [{ direction: "down" as const, onPress: props.onScrollToEnd }]
-      : []),
-  ];
-  const hasScrollArrows = visibleArrows.length > 0;
-  const visibleTrailingDirection = visibleArrows.at(-1)?.direction;
-  const [lastArrowDirection, setLastArrowDirection] = useState<"up" | "down">("down");
-  if (visibleTrailingDirection !== undefined && visibleTrailingDirection !== lastArrowDirection) {
-    setLastArrowDirection(visibleTrailingDirection);
+  const hasUpArrow = props.onScrollToFinalResponse !== null;
+  const hasDownArrow = props.showScrollToEnd;
+  const hasScrollArrows = hasUpArrow || hasDownArrow;
+  const [lastArrows, setLastArrows] = useState<{ readonly up: boolean; readonly down: boolean }>({
+    up: false,
+    down: true,
+  });
+  if (hasScrollArrows && (lastArrows.up !== hasUpArrow || lastArrows.down !== hasDownArrow)) {
+    setLastArrows({ up: hasUpArrow, down: hasDownArrow });
   }
-  const arrows = hasScrollArrows
-    ? visibleArrows
-    : [{ direction: lastArrowDirection, onPress: null }];
-  const reservedWidth = 16 + visibleArrows.length * SCROLL_ARROW_SLOT;
+  const arrowGroupWidth =
+    lastArrows.up && lastArrows.down
+      ? SCROLL_ARROW_SIZE * 2 + SCROLL_ARROW_DIVIDER_WIDTH
+      : SCROLL_ARROW_SIZE;
+  const separationOffset = (CONTROL_GROUP_GAP + arrowGroupWidth) / 2;
+  const reservedWidth = 16 + (hasScrollArrows ? arrowGroupWidth + CONTROL_GROUP_GAP : 0);
   const availableLabelWidth = Math.max(
     0,
     Math.min(overlayWidth, windowWidth) -
@@ -132,18 +147,30 @@ export function FloatingWorkingControl(props: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the Reanimated separation value when the scroll controls appear or disappear
   useEffect(() => {
-    separationProgress.set(withTiming(hasScrollArrows ? 1 : 0, CONTROL_TIMING));
+    separationProgress.set(withSpring(hasScrollArrows ? 1 : 0, SCROLL_ARROW_SPRING));
   }, [hasScrollArrows, separationProgress]);
 
   const lift = props.lift;
   const liftStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -(lift?.value ?? 0) }],
   }));
-  const arrowTransformStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -CONTROL_SEPARATION * (1 - separationProgress.value) }],
+  const arrowTransformStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateX: -separationOffset * (1 - separationProgress.value) }],
+    }),
+    [separationOffset],
+  );
+  const standaloneArrowStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: (1 - separationProgress.value) * STANDALONE_ARROW_TRAVEL },
+      {
+        scale:
+          STANDALONE_ARROW_MIN_SCALE + (1 - STANDALONE_ARROW_MIN_SCALE) * separationProgress.value,
+      },
+    ],
   }));
   const arrowContentStyle = useAnimatedStyle(() => ({
-    opacity: separationProgress.value,
+    opacity: Math.min(1, separationProgress.value * SCROLL_CHROME_MOTION.opacityRamp),
   }));
 
   // Animate an in-flow sizer for native glass layout. Measure labels at fixed width to avoid repeated animation retargeting.
@@ -167,16 +194,15 @@ export function FloatingWorkingControl(props: {
       capsuleWidth.set(null);
     }
   }, [capsuleWidth, hasStatus]);
-  const capsuleStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: CONTROL_SEPARATION * (1 - separationProgress.value) }],
-  }));
+  const capsuleStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateX: separationOffset * (1 - separationProgress.value) }],
+    }),
+    [separationOffset],
+  );
   const capsuleSizerStyle = useAnimatedStyle(() => ({
     width: capsuleWidth.value ?? 0,
   }));
-
-  if (!hasCapsule && !hasScrollArrows) {
-    return null;
-  }
 
   const previewCompact =
     hasStatus ||
@@ -319,6 +345,41 @@ export function FloatingWorkingControl(props: {
     </View>
   );
 
+  const arrowGroup = (
+    <ScrollArrowGroup
+      visible={hasScrollArrows}
+      showUp={lastArrows.up}
+      showDown={lastArrows.down}
+      onPressUp={props.onScrollToFinalResponse}
+      onPressDown={hasDownArrow ? props.onScrollToEnd : null}
+    />
+  );
+  const arrowMotionStyle = hasCapsule ? arrowTransformStyle : standaloneArrowStyle;
+  const arrowControl = useGlass ? (
+    <AnimatedGlassView
+      colorScheme={props.colorScheme}
+      glassEffectStyle={{ style: hasScrollArrows ? "regular" : "none", animate: !reducedMotion }}
+      isInteractive
+      pointerEvents={hasScrollArrows ? "auto" : "none"}
+      accessibilityElementsHidden={!hasScrollArrows}
+      importantForAccessibility={hasScrollArrows ? "auto" : "no-hide-descendants"}
+      className="items-center justify-center overflow-hidden rounded-full"
+      style={arrowMotionStyle}
+    >
+      <Animated.View style={arrowContentStyle}>{arrowGroup}</Animated.View>
+    </AnimatedGlassView>
+  ) : (
+    <Animated.View
+      pointerEvents={hasScrollArrows ? "auto" : "none"}
+      accessibilityElementsHidden={!hasScrollArrows}
+      importantForAccessibility={hasScrollArrows ? "auto" : "no-hide-descendants"}
+      className="items-center justify-center overflow-hidden rounded-full border border-border bg-glass-fallback shadow-md shadow-black/10"
+      style={[arrowMotionStyle, arrowContentStyle]}
+    >
+      {arrowGroup}
+    </Animated.View>
+  );
+
   return (
     <Animated.View
       pointerEvents="box-none"
@@ -345,23 +406,7 @@ export function FloatingWorkingControl(props: {
             {capsuleContent}
           </AnimatedGlassView>
 
-          {arrows.map(({ direction, onPress }) => (
-            <AnimatedGlassView
-              key={direction}
-              colorScheme={props.colorScheme}
-              glassEffectStyle={{ style: onPress ? "regular" : "none", animate: true }}
-              isInteractive
-              pointerEvents={onPress ? "auto" : "none"}
-              accessibilityElementsHidden={!onPress}
-              importantForAccessibility={onPress ? "auto" : "no-hide-descendants"}
-              className="h-11 w-11 items-center justify-center overflow-hidden rounded-full"
-              style={arrowTransformStyle}
-            >
-              <Animated.View style={arrowContentStyle}>
-                <ScrollArrow direction={direction} onPress={onPress} glass />
-              </Animated.View>
-            </AnimatedGlassView>
-          ))}
+          {arrowControl}
         </UniwindGlassContainer>
       ) : hasCapsule ? (
         <View pointerEvents="box-none" className="flex-row items-center gap-4">
@@ -373,36 +418,10 @@ export function FloatingWorkingControl(props: {
             {capsuleContent}
           </Animated.View>
 
-          {arrows.map(({ direction, onPress }) => (
-            <Animated.View
-              key={direction}
-              pointerEvents={onPress ? "auto" : "none"}
-              accessibilityElementsHidden={!onPress}
-              importantForAccessibility={onPress ? "auto" : "no-hide-descendants"}
-              style={[arrowTransformStyle, arrowContentStyle]}
-            >
-              <ScrollArrow direction={direction} onPress={onPress} glass={false} />
-            </Animated.View>
-          ))}
+          {arrowControl}
         </View>
       ) : (
-        <View pointerEvents="box-none" className="flex-row items-center gap-4">
-          {arrows.map(({ direction, onPress }) =>
-            NATIVE_LIQUID_GLASS_SUPPORTED ? (
-              <UniwindGlassView
-                key={direction}
-                colorScheme={props.colorScheme}
-                glassEffectStyle="regular"
-                isInteractive
-                className="h-11 w-11 items-center justify-center overflow-hidden rounded-full"
-              >
-                <ScrollArrow direction={direction} onPress={onPress} glass />
-              </UniwindGlassView>
-            ) : (
-              <ScrollArrow key={direction} direction={direction} onPress={onPress} glass={false} />
-            ),
-          )}
-        </View>
+        arrowControl
       )}
     </Animated.View>
   );
@@ -572,29 +591,84 @@ function StatusLabelRow(props: {
   );
 }
 
+function ScrollArrowGroup(props: {
+  readonly visible: boolean;
+  readonly showUp: boolean;
+  readonly showDown: boolean;
+  readonly onPressUp: (() => void) | null;
+  readonly onPressDown: (() => void) | null;
+}) {
+  const upProgress = useSharedValue(props.showUp ? 1 : 0);
+  const downProgress = useSharedValue(props.showDown ? 1 : 0);
+  const { visible, showUp, showDown } = props;
+  useAnimatedReaction(
+    () => ({ visible, up: showUp ? 1 : 0, down: showDown ? 1 : 0 }),
+    (next, previous) => {
+      if (!next.visible) return;
+      upProgress.value = previous?.visible ? withSpring(next.up, SCROLL_ARROW_SPRING) : next.up;
+      downProgress.value = previous?.visible
+        ? withSpring(next.down, SCROLL_ARROW_SPRING)
+        : next.down;
+    },
+  );
+  const dividerStyle = useAnimatedStyle(() => {
+    const progress = Math.min(upProgress.value, downProgress.value);
+    return {
+      width: SCROLL_ARROW_DIVIDER_WIDTH * progress,
+      opacity: progress,
+      transform: [{ scaleY: 0.4 + 0.6 * progress }],
+    };
+  });
+  return (
+    <View className="flex-row items-center">
+      <ScrollArrow direction="up" onPress={props.onPressUp} progress={upProgress} />
+      <Animated.View
+        pointerEvents="none"
+        className="h-4 overflow-hidden bg-border"
+        style={dividerStyle}
+      />
+      <ScrollArrow direction="down" onPress={props.onPressDown} progress={downProgress} />
+    </View>
+  );
+}
+
 function ScrollArrow(props: {
+  readonly progress: SharedValue<number>;
   readonly direction: "up" | "down";
   readonly onPress: (() => void) | null;
-  readonly glass: boolean;
 }) {
   const gt = useGT();
+  const progress = props.progress;
+  const slotStyle = useAnimatedStyle(() => ({ width: SCROLL_ARROW_SIZE * progress.value }));
+  const iconStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { scale: SCROLL_ARROW_SLOT_MIN_SCALE + (1 - SCROLL_ARROW_SLOT_MIN_SCALE) * progress.value },
+    ],
+  }));
   return (
-    <ControlPill
-      accessibilityLabel={
-        props.direction === "up" ? gt("Scroll to final response") : gt("Scroll to end")
-      }
-      className={
-        props.glass
-          ? "h-11 w-11 bg-transparent"
-          : "h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
-      }
-      disabled={props.onPress === null}
-      icon={
-        props.direction === "up"
-          ? { ios: "chevron.up", android: "keyboard_arrow_up" }
-          : { ios: "chevron.down", android: "keyboard_arrow_down" }
-      }
-      onPress={props.onPress ?? undefined}
-    />
+    <Animated.View
+      pointerEvents={props.onPress ? "auto" : "none"}
+      accessibilityElementsHidden={!props.onPress}
+      importantForAccessibility={props.onPress ? "auto" : "no-hide-descendants"}
+      className="items-center justify-center overflow-hidden"
+      style={slotStyle}
+    >
+      <Animated.View style={iconStyle}>
+        <ControlPill
+          accessibilityLabel={
+            props.direction === "up" ? gt("Scroll to final response") : gt("Scroll to end")
+          }
+          className="rounded-none bg-transparent active:opacity-70"
+          disabled={props.onPress === null}
+          icon={
+            props.direction === "up"
+              ? { ios: "chevron.up", android: "keyboard_arrow_up" }
+              : { ios: "chevron.down", android: "keyboard_arrow_down" }
+          }
+          onPress={props.onPress ?? undefined}
+        />
+      </Animated.View>
+    </Animated.View>
   );
 }
