@@ -4019,6 +4019,7 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("checkpoint.rollback"),
     restoreFiles: Schema.optional(Schema.Boolean),
+    expectedLatestRunId: Schema.optional(RunId),
     commandId: CommandId,
     threadId: ThreadId,
     scopeId: CheckpointScopeId,
@@ -4430,6 +4431,7 @@ export type OrchestrationV2ServerCommand = OrchestrationV2Command | Orchestratio
 
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  getCheckpointRewindPreview: "orchestration.getCheckpointRewindPreview",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
@@ -5111,6 +5113,14 @@ export const OrchestrationV2RpcSchemas = {
   dispatchCommand: {
     input: OrchestrationV2Command,
     output: OrchestrationV2DispatchCommandResult,
+  },
+  getCheckpointRewindPreview: {
+    input: Schema.Struct({
+      threadId: ThreadId,
+      scopeId: CheckpointScopeId,
+      checkpointId: CheckpointId,
+    }),
+    output: Schema.Union([Schema.Literal("confirm"), Schema.Struct({ latestRunId: RunId })]),
   },
   getTurnDiff: {
     input: OrchestrationGetTurnDiffInput,

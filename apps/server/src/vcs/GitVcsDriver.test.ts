@@ -245,6 +245,162 @@ const makeCheckpointFixture = Effect.fn("makeCheckpointFixture")(function* (
   return { git, checkpointRef };
 });
 
+it.effect("checks checkpoint restore deltas without changing the index or working files", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    const delta = driver.checkpoints.checkpointRestoreDelta({
+      cwd,
+      checkpointRef,
+      excludePaths: ["nested"],
+    });
+    assert.isNull(yield* delta);
+    yield* git(["reset", "--hard", "HEAD"]);
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+    assert.isFalse(yield* delta);
+    yield* fs.makeDirectory(path.join(cwd, "nested"));
+    yield* fs.writeFileString(path.join(cwd, "nested", "outside"), "keep");
+    assert.isFalse(yield* delta);
+    const tracked = path.join(cwd, "file.txt");
+    const extra = path.join(cwd, "extra.txt");
+    yield* fs.writeFileString(tracked, "manual");
+    assert.isTrue(yield* delta);
+    yield* git(["add", "file.txt"]);
+    yield* fs.writeFileString(tracked, "initial\n");
+    const index = yield* fs.readFile(path.join(cwd, ".git", "index"));
+    assert.isTrue(yield* delta);
+    assert.deepEqual(yield* fs.readFile(path.join(cwd, ".git", "index")), index);
+    yield* git(["reset", "--", "file.txt"]);
+    yield* fs.writeFileString(extra, "new");
+    assert.isTrue(yield* delta);
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+    assert.isFalse(yield* delta);
+    yield* git(["add", "extra.txt"]);
+    yield* git(["commit", "-m", "track extra"]);
+    assert.isFalse(yield* delta);
+    yield* git(["checkout", "HEAD~1"]);
+    assert.isTrue(yield* delta);
+
+    yield* git(["checkout", "-"]);
+    yield* fs.makeDirectory(path.join(cwd, "methods"));
+    yield* fs.writeFileString(path.join(cwd, "methods", "a.ts"), "export const a = 1;\n");
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+    assert.isFalse(yield* delta);
+    yield* fs.writeFileString(path.join(cwd, "methods", "b.ts"), "export const b = 2;\n");
+    assert.isTrue(yield* delta);
+    yield* fs.remove(path.join(cwd, "methods", "b.ts"));
+    assert.isFalse(yield* delta);
+
+    if ((yield* HostProcess.Platform) !== "win32") {
+      yield* fs.symlink("a.ts", path.join(cwd, "methods", "link"));
+      yield* fs.chmod(path.join(cwd, "methods", "a.ts"), 0o644);
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+      assert.isFalse(yield* delta);
+      yield* fs.remove(path.join(cwd, "methods", "link"));
+      yield* fs.symlink("other.ts", path.join(cwd, "methods", "link"));
+      assert.isTrue(yield* delta);
+      yield* fs.remove(path.join(cwd, "methods", "link"));
+      yield* fs.symlink("a.ts", path.join(cwd, "methods", "link"));
+      assert.isFalse(yield* delta);
+      yield* fs.chmod(path.join(cwd, "methods", "a.ts"), 0o755);
+      assert.isTrue(yield* delta);
+      assert.isTrue(
+        yield* driver.checkpoints.restoreCheckpoint({
+          cwd,
+          checkpointRef,
+          fallbackToHead: false,
+          excludePaths: ["nested"],
+        }),
+      );
+      const restoredInfo = yield* fs.lstat(path.join(cwd, "methods", "a.ts"));
+      assert.equal(restoredInfo.mode & 0o100, 0);
+      assert.isFalse(yield* delta);
+    }
+
+    yield* fs.writeFileString(
+      path.join(cwd, ".gitattributes"),
+      "file.txt text eol=crlf\nmethods/*.ts text eol=crlf\n",
+    );
+    yield* fs.writeFileString(path.join(cwd, "file.txt"), "initial\r\n");
+    yield* git(["add", ".gitattributes", "file.txt"]);
+    yield* git(["commit", "-m", "enforce crlf checkout"]);
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+    assert.isTrue(yield* delta);
+    assert.isTrue(
+      yield* driver.checkpoints.checkpointRestoreDelta({
+        cwd: path.join(cwd, "methods"),
+        checkpointRef,
+      }),
+    );
+    yield* fs.remove(path.join(cwd, "methods"), { recursive: true });
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+    assert.isFalse(yield* delta);
+    yield* fs.writeFileString(path.join(cwd, "file.txt"), "initial\n");
+    assert.isTrue(yield* delta);
+    assert.isTrue(
+      yield* driver.checkpoints.restoreCheckpoint({
+        cwd,
+        checkpointRef,
+        fallbackToHead: false,
+        excludePaths: ["nested"],
+      }),
+    );
+    assert.equal(yield* fs.readFileString(path.join(cwd, "file.txt")), "initial\r\n");
+    assert.isFalse(yield* delta);
+    yield* git(["rm", ".gitattributes"]);
+    yield* fs.writeFileString(path.join(cwd, "file.txt"), "initial\n");
+    yield* git(["add", "file.txt"]);
+    yield* git(["commit", "-m", "drop gitattributes"]);
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+    assert.isFalse(yield* delta);
+
+    if ((yield* HostProcess.Platform) !== "win32") {
+      yield* fs.writeFileString(path.join(cwd, ".gitmodules"), "");
+      yield* git(["add", ".gitmodules"]);
+      yield* git(["commit", "-m", "enable submodule enumeration"]);
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+      const fsmonitorSentinel = path.join(cwd, ".git", "fsmonitor-ran");
+      const filterSentinel = path.join(cwd, ".git", "filter-ran");
+      yield* git(["config", "core.fsmonitor", `touch "${fsmonitorSentinel}"`]);
+      assert.isFalse(yield* delta);
+      assert.isFalse(yield* fs.exists(fsmonitorSentinel));
+      yield* git(["config", "--unset", "core.fsmonitor"]);
+      yield* git(["config", "filter.demo.clean", `sh -c 'touch "${filterSentinel}"; cat'`]);
+      yield* git(["config", "filter.demo.smudge", `sh -c 'touch "${filterSentinel}"; cat'`]);
+      assert.isFalse(yield* delta);
+      yield* fs.writeFileString(
+        path.join(cwd, ".git", "info", "attributes"),
+        "file.txt filter=demo\n",
+      );
+      yield* fs.writeFileString(tracked, "run filter on checkout");
+      assert.isTrue(yield* delta);
+      assert.isFalse(yield* fs.exists(filterSentinel));
+      yield* fs.remove(path.join(cwd, ".git", "info", "attributes"));
+      yield* fs.writeFileString(tracked, "initial\n");
+      yield* git(["config", "--remove-section", "filter.demo"]);
+      assert.isFalse(yield* delta);
+    }
+
+    yield* fs.makeDirectory(path.join(cwd, "docs"));
+    yield* fs.writeFileString(path.join(cwd, "docs", "guide.md"), "guide\n");
+    yield* git(["add", "docs/guide.md"]);
+    yield* git(["commit", "-m", "add docs"]);
+    yield* git(["sparse-checkout", "init", "--no-cone"]);
+    yield* git(["sparse-checkout", "set", "/*", "!/docs/"]);
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef, excludePaths: ["nested"] });
+    assert.isFalse(yield* delta);
+    // Keeps Git from clearing the bit on files that are present.
+    yield* git(["config", "sparse.expectFilesOutsideOfPatterns", "true"]);
+    yield* git(["update-index", "--skip-worktree", "file.txt"]);
+    assert.isTrue(yield* delta);
+    yield* git(["update-index", "--no-skip-worktree", "file.txt"]);
+    assert.isFalse(yield* delta);
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 it.effect.each(["interrupt", "timeout", "success"] as const)(
   "checkpoint bulk staging cleans operation-owned packs after $0 and can retry",
   (stop) =>
@@ -3105,6 +3261,15 @@ it.effect("restores and deletes checkpoints inside populated submodules", () =>
       yield* driver.checkpoints.hasCheckpointRef({ cwd: root, checkpointRef: copyRef }),
     );
 
+    const delta = driver.checkpoints.checkpointRestoreDelta({ cwd: root, checkpointRef });
+    assert.isFalse(yield* delta);
+    yield* git(path.join(root, "library"), ["commit", "--allow-empty", "-m", "empty"]);
+    assert.isFalse(yield* delta);
+    yield* git(root, ["config", "submodule.recurse", "true"]);
+    assert.isTrue(yield* delta);
+    yield* git(root, ["config", "--unset", "submodule.recurse"]);
+    yield* fileSystem.writeFileString(files[2]!, "nested edit");
+    assert.isTrue(yield* delta);
     for (const file of files) {
       yield* fileSystem.writeFileString(file, "changed\n");
       yield* fileSystem.writeFileString(`${file}.added`, "new\n");

@@ -443,15 +443,15 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     ),
   );
   /** Rewinds to the end of run `ordinal`, restoring files. */
-  const rewind = Effect.fnUntraced(function* (ordinal: number, requestId?: CommandId) {
+  const rewindTarget = Effect.fnUntraced(function* (ordinal: number) {
     const checkpointId = yield* ids.allocate
       .checkpoint({ checkpointScopeId: rootScope.id, name: String(ordinal) })
       .pipe(Effect.orDie);
+    return { threadId, providerThreadId, checkpointId, scopeId: rootScope.id };
+  });
+  const rewind = Effect.fnUntraced(function* (ordinal: number, requestId?: CommandId) {
     yield* rollbacks.execute({
-      threadId,
-      providerThreadId,
-      checkpointId,
-      scopeId: rootScope.id,
+      ...(yield* rewindTarget(ordinal)),
       ...(requestId === undefined ? {} : { requestId }),
     });
   });
@@ -478,7 +478,17 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     folders,
     taskFolder,
     turn,
+    shouldConfirm: (ordinal: number) =>
+      rewindTarget(ordinal).pipe(
+        Effect.flatMap(({ threadId, scopeId, checkpointId }) =>
+          rollbacks.previewRewind({ threadId, scopeId, checkpointId }).pipe(
+            Effect.map((preview) => preview === "confirm"),
+            Effect.provide(TestClock.layer()),
+          ),
+        ),
+      ),
     rewind,
+    rewindTarget,
     recorded,
     records,
     apply,
@@ -566,7 +576,9 @@ it.live("rewinds a linked project folder's repositories to how each was before t
         web: { 2: "ready", 3: "ready" },
       });
 
+      assert.isTrue(yield* thread.shouldConfirm(1));
       yield* thread.rewind(1);
+      assert.isFalse(yield* thread.shouldConfirm(1));
 
       assert.deepEqual(
         yield* Effect.all([
@@ -642,6 +654,7 @@ it.live("refuses to restore files when a linked project folder has no repository
       yield* thread.turn(1, Effect.void);
       yield* thread.turn(2, Effect.void);
 
+      assert.isFalse(yield* thread.shouldConfirm(1));
       const refused = yield* thread.rewind(1).pipe(Effect.flip);
 
       assert.equal(refused.reason, "rollback-target-invalid");
@@ -741,6 +754,16 @@ it.live.each([{ projectIsRepository: true }, { projectIsRepository: false }])(
         assert.deepEqual(removal.kept, []);
         assert.isFalse(yield* fileSystem.exists(taskFolder.root));
 
+        const rollbacks = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
+        const stale = yield* rollbacks
+          .execute({
+            ...(yield* thread.rewindTarget(1)),
+            expectedLatestRunId: (yield* thread.records).runs.find((run) => run.ordinal === 1)!.id,
+            restoreFiles: false,
+          })
+          .pipe(Effect.flip);
+        assert.equal(stale.reason, "thread-advanced");
+        assert.isFalse(yield* fileSystem.exists(taskFolder.root));
         yield* thread.rewind(1);
 
         assert.deepEqual(

@@ -587,6 +587,9 @@ export const layerExecutor: Layer.Layer<
                 checkpointId: effect.request.checkpointId,
                 scopeId: effect.request.scopeId,
                 requestId: effect.commandId,
+                ...(effect.request.expectedLatestRunId === undefined
+                  ? {}
+                  : { expectedLatestRunId: effect.request.expectedLatestRunId }),
                 ...(effect.request.restoreFiles === undefined
                   ? {}
                   : { restoreFiles: effect.request.restoreFiles }),

@@ -28,6 +28,7 @@ import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerConfig from "../config.ts";
@@ -1078,3 +1079,126 @@ it.layer(layerProjections)("rollback history reads", (it) => {
     }),
   );
 });
+
+it.effect(
+  "previewRewind defers isolation scan on clean checkouts, respects shared workspaces, and falls back to confirm on timeout",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:confirm-preflight");
+      const checkpointId = CheckpointId.make("checkpoint:confirm-preflight");
+      const scopeId = CheckpointScopeId.make("checkpoint-scope:confirm-preflight");
+      const projectId = ProjectId.make("project:confirm-preflight");
+      const ref = CheckpointRef.make("refs/t3/checkpoints/confirm-preflight");
+      const fs = yield* FileSystem.FileSystem;
+      const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-confirm-preflight-" });
+
+      const latestRunId = RunId.make("run:latest-held-and-cancelled");
+      let worktree: string | null = worktreePath;
+      let deltaResult: Effect.Effect<boolean | null> = Effect.succeed(false);
+      let sharedOtherThread = false;
+      const getShellSnapshot = vi.fn(() =>
+        Effect.succeed({
+          schemaVersion: 1,
+          snapshotSequence: 0,
+          threads: sharedOtherThread
+            ? [
+                {
+                  id: ThreadId.make("thread:other"),
+                  projectId,
+                  worktreePath,
+                  deletedAt: null,
+                  lineage: { parentThreadId: null, sideChat: false },
+                  activeRunId: null,
+                  status: "idle",
+                  forkedFrom: null,
+                },
+              ]
+            : [],
+          archivedThreads: [],
+        } as never),
+      );
+
+      const testLayer = layerCheckpointRollbackService.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ThreadCommandExecutor.layer,
+            Layer.mock(CheckpointService.CheckpointServiceV2)({
+              nestedScopePaths: () => Effect.succeed(new Map()),
+              checkpointRestoreDelta: () => deltaResult,
+            }),
+            Layer.mock(EventSink.EventSinkV2)({}),
+            IdAllocator.layer,
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () =>
+                Effect.succeed({
+                  thread: {
+                    id: threadId,
+                    projectId,
+                    worktreePath: worktree,
+                    parentThreadId: null,
+                  },
+                  runs: [{ id: latestRunId }],
+                  checkpoints: [
+                    {
+                      id: checkpointId,
+                      threadId,
+                      scopeId,
+                      status: "ready",
+                      ordinalWithinScope: 0,
+                      appRunOrdinal: null,
+                      ref,
+                    },
+                  ],
+                  checkpointScopes: [
+                    {
+                      id: scopeId,
+                      threadId,
+                      cwd: worktreePath,
+                      repositoryPath: null,
+                    },
+                  ],
+                }) as never,
+              getCheckpointContext: () =>
+                Effect.succeed({ runs: [], checkpointScopes: [], checkpoints: [] }) as never,
+              getThreadProviderContext: () =>
+                Effect.succeed({ providerThreads: [], providerSessions: [] }) as never,
+              getShellSnapshot,
+            }),
+            Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+            Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
+        const query = { threadId, scopeId, checkpointId };
+
+        assert.deepEqual(yield* service.previewRewind(query), { latestRunId });
+        assert.equal(getShellSnapshot.mock.calls.length, 0);
+
+        deltaResult = Effect.succeed(null);
+        assert.equal(yield* service.previewRewind(query), "confirm");
+        assert.equal(getShellSnapshot.mock.calls.length, 0);
+
+        deltaResult = Effect.succeed(true);
+        assert.equal(yield* service.previewRewind(query), "confirm");
+        assert.equal(getShellSnapshot.mock.calls.length, 1);
+
+        sharedOtherThread = true;
+        assert.deepEqual(yield* service.previewRewind(query), { latestRunId });
+        sharedOtherThread = false;
+
+        worktree = null;
+        assert.deepEqual(yield* service.previewRewind(query), { latestRunId });
+        worktree = worktreePath;
+
+        deltaResult = Effect.never;
+        const fiber = yield* service
+          .previewRewind(query)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* TestClock.adjust("500 millis");
+        assert.equal(yield* Fiber.join(fiber), "confirm");
+      }).pipe(Effect.provide(testLayer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

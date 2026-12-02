@@ -167,6 +167,7 @@ export const nestedScopePaths = Effect.fn("CheckpointService.nestedScopePaths")(
 });
 
 export interface CheckpointServiceV2Shape {
+  readonly checkpointRestoreDelta: CheckpointStore.CheckpointStore["Service"]["checkpointRestoreDelta"];
   readonly prepareRootRunScope: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
@@ -1214,6 +1215,7 @@ export const layer: Layer.Layer<
         ),
       repositoryScopes,
       repositoryScopesIfReadable,
+      checkpointRestoreDelta: checkpointStore.checkpointRestoreDelta,
       nestedScopePaths: resolveNestedScopePaths,
       captureBaseline,
       materializeBaselineCheckpoint,
