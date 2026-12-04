@@ -80,7 +80,6 @@ import {
   appendAcceptedThreadMessages,
   selectPendingAcknowledgedMessages,
 } from "../features/threads/pending-thread-feed";
-import { threadAllowsProviderSwitch } from "./thread-provider-switching";
 import { appAtomRegistry } from "./atom-registry";
 import { pendingThreadCreationMessage } from "./pending-thread-creation";
 import type { SideChatMessage } from "../features/threads/useStartSideChat";
@@ -133,11 +132,8 @@ import { msg, useLocale, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { setPendingConnectionError } from "./use-remote-environment-registry";
 import { clearThreadComposerError, setThreadComposerError } from "./thread-composer-error";
-import {
-  useSelectedThreadProjection,
-  useSelectedThreadVisibleTurnItems,
-} from "./use-thread-detail";
-import { useThreadSelection } from "./use-thread-selection";
+import { useThreadProjection, useThreadVisibleTurnItems } from "./use-thread-detail";
+import type { ThreadSelectionState } from "./use-thread-selection";
 import { enqueueThreadOutboxMessage } from "./thread-outbox";
 import { dispatchingQueuedMessageIdsAtom, useThreadOutboxMessages } from "./use-thread-outbox";
 import { threadEnvironment } from "./threads";
@@ -222,24 +218,27 @@ export function useThreadDraftForThread(input: {
   };
 }
 
-export function useThreadComposerState(input: {
-  /** Forks the thread into a side chat that gets `message`; resolves false when it did not start. */
-  readonly startSideChat: (
-    source: ScopedThreadRef,
-    message: SideChatMessage,
-    settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
-  ) => Promise<boolean>;
-}) {
+export function useThreadComposerState(
+  selection: ThreadSelectionState,
+  input: {
+    /** Forks the thread into a side chat that gets `message`; resolves false when it did not start. */
+    readonly startSideChat: (
+      source: ScopedThreadRef,
+      message: SideChatMessage,
+      settings: { readonly runtimeMode: RuntimeMode; readonly modelSelection: ModelSelection },
+    ) => Promise<boolean>;
+  },
+) {
   const {
     selectedThread: selectedThreadShell,
     selectedThreadCreation,
     selectedThreadDetailRef,
     selectedEnvironmentRuntime,
-  } = useThreadSelection();
+  } = selection;
   const resolve = useMessages();
   const locale = useLocale();
-  const selectedThreadProjection = useSelectedThreadProjection();
-  const selectedThreadVisibleTurnItems = useSelectedThreadVisibleTurnItems();
+  const selectedThreadProjection = useThreadProjection(selectedThreadDetailRef);
+  const selectedThreadVisibleTurnItems = useThreadVisibleTurnItems(selectedThreadDetailRef);
   const acknowledgedMessages = useAtomValue(acknowledgedThreadMessagesAtom);
   const queuedMessagesByThreadKey = useThreadOutboxMessages();
   const dispatchingQueuedMessageIds = useAtomValue(dispatchingQueuedMessageIdsAtom);
@@ -360,10 +359,6 @@ export function useThreadComposerState(input: {
   const runtimeMode = threadDraftSettings.runtimeMode ?? selectedThread?.runtimeMode ?? null;
   // Plan mode is not offered to users; every send runs in build mode.
   const interactionMode = selectedThread ? DEFAULT_PROVIDER_INTERACTION_MODE : null;
-  const canSwitchThreadProvider = threadAllowsProviderSwitch({
-    thread: selectedThreadShell,
-    projection: selectedThreadProjection?.projection,
-  });
   const selectedThreadRuntime = selectedThreadProjection
     ? deriveThreadRuntime(selectedThreadProjection.projection)
     : (selectedThreadShell?.runtime ?? null);
@@ -1077,7 +1072,6 @@ export function useThreadComposerState(input: {
     onRemoveQueuedEditAttachment,
     modelSelection,
     pendingHandoff,
-    canSwitchThreadProvider,
     runtimeMode,
     interactionMode,
     activeThreadBusy,

@@ -14,7 +14,6 @@ import { Platform, Pressable, ScrollView, View, type LayoutChangeEvent } from "r
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  type DerivedValue,
   type SharedValue,
 } from "react-native-reanimated";
 
@@ -44,7 +43,7 @@ export interface PendingUserInputCardProps {
   readonly workspaceRoot: string | null;
   readonly canOperateThread: boolean;
   readonly pendingUserInput: PendingUserInput;
-  readonly maxHeight: DerivedValue<number>;
+  readonly getMaxHeight: () => number;
   readonly collapsed: boolean;
   readonly onToggleCollapsed: () => void;
   readonly onStopThread?: () => void;
@@ -137,7 +136,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
       .join(" "),
   );
 
-  const { cardCoverage, cardProgress, maxHeight } = props;
+  const { cardCoverage, cardProgress, getMaxHeight } = props;
   const barHeightRef = useRef(0);
   const cardHeightRef = useRef(0);
   const cardHeight = useSharedValue(0);
@@ -159,7 +158,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
     const progress = cardProgress.value;
     const travel = Platform.OS === "android" ? cardCoverage.value : cardHeight.value;
     return {
-      maxHeight: maxHeight.value,
+      maxHeight: getMaxHeight(),
       opacity:
         Platform.OS === "android"
           ? Math.min(1, (progress * cardHeight.value) / Math.max(1, cardHeight.value - travel))
@@ -171,7 +170,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
   const androidBoundsStyle = useAnimatedStyle(() => ({
     paddingTop: cardCoverage.value * cardProgress.value,
   }));
-  const overlayHeightStyle = useAnimatedStyle(() => ({ height: maxHeight.value }));
+  const overlayHeightStyle = useAnimatedStyle(() => ({ height: getMaxHeight() }));
 
   const stopButton = props.onStopThread ? (
     <ControlPill

@@ -27,11 +27,11 @@ const followTried = new Set<string>();
  * A thread that was moved here over a link below full access: its agent stays limited to what
  * that link started until someone who may run agents here takes the thread over.
  */
-function AdoptMovedThread(props: {
-  readonly thread: EnvironmentThreadShell;
-  readonly canAdopt: boolean;
-}) {
+function AdoptMovedThread(props: { readonly thread: EnvironmentThreadShell }) {
   const gt = useGT();
+  const canAdopt = useAtomValue(
+    threadHandoffEnvironment.adopt.permissionAtom(props.thread.environmentId),
+  );
   const adopt = useAtomCommand(threadHandoffEnvironment.adopt, { reportFailure: false });
   const [adopting, setAdopting] = useState(false);
   const makeNormal = async () => {
@@ -59,7 +59,7 @@ function AdoptMovedThread(props: {
           { origin: props.thread.linkOrigin?.label ?? "" },
         )}
       </Text>
-      {props.canAdopt ? (
+      {canAdopt ? (
         <Button
           label={gt("Make it a normal thread")}
           size="compact"
@@ -78,21 +78,29 @@ function AdoptMovedThread(props: {
  * stays only when this device cannot reach the machine.
  */
 export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThreadShell }) {
+  if (thread.handoff === null) {
+    return threadAwaitsAdoption(thread) ? <AdoptMovedThread thread={thread} /> : null;
+  }
+  return <ActiveThreadHandoff thread={thread} handoff={thread.handoff} />;
+}
+
+function ActiveThreadHandoff({
+  thread,
+  handoff,
+}: {
+  readonly thread: EnvironmentThreadShell;
+  readonly handoff: NonNullable<EnvironmentThreadShell["handoff"]>;
+}) {
   const gt = useGT();
   const navigation = useNavigation();
   const openThread = useOpenLinkedThread();
   const openLinkedRead = useOpenLinkedThreadRead();
   const cancel = useAtomCommand(threadHandoffEnvironment.cancel, { reportFailure: false });
   const canMove = useCanMoveThreads(thread.environmentId);
-  // Adopting is local to this machine, so it does not need linked environments switched on.
-  const canAdopt = useAtomValue(
-    threadHandoffEnvironment.adopt.permissionAtom(thread.environmentId),
-  );
   const { presentationById } = useEnvironments();
   const [cancelling, setCancelling] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
-  const handoff = thread.handoff;
-  const moved = handoff?.state === "departed" ? handoff : null;
+  const moved = handoff.state === "departed" ? handoff : null;
   const movedId = moved?.handoffId;
   const connectedThere =
     moved !== null && presentationById.get(moved.environmentId)?.connection.phase === "connected";
@@ -124,10 +132,7 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
   useEffect(() => {
     if (movedId !== undefined) follow(connectedThere, screenFocused);
   }, [movedId, connectedThere, screenFocused]);
-  if (handoff === null && threadAwaitsAdoption(thread)) {
-    return <AdoptMovedThread thread={thread} canAdopt={canAdopt} />;
-  }
-  if (handoff === null || (handoff.state === "failed" && dismissed === handoff.handoffId)) {
+  if (handoff.state === "failed" && dismissed === handoff.handoffId) {
     return null;
   }
   const machine = handoff.label;

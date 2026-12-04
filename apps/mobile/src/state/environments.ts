@@ -1,3 +1,4 @@
+import { Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import {
   connectionCatalogDisplayUrl,
@@ -47,12 +48,18 @@ export function useEnvironments() {
   };
 }
 
-/** The user's machines as `@` mention candidates, drawn with their machine kind. */
-export function useMentionableEnvironments(): ReadonlyArray<ComposerEnvironmentCandidate> {
-  const { environments } = useEnvironments();
-  return environments.map((environment) => ({
-    environmentId: environment.environmentId,
-    label: environment.label,
+const noMentionableEnvironments = Atom.make<ReadonlyArray<ComposerEnvironmentCandidate>>([]);
+const mentionableEnvironments = Atom.make((get) =>
+  Array.from(get(environmentPresentations.presentationsAtom), ([environmentId, environment]) => ({
+    environmentId,
+    label: environment.entry.target.label,
     machine: resolveEnvironmentMachineKind(environment.serverConfig),
-  }));
+  })),
+);
+
+/** The user's machines as `@` mention candidates, drawn with their machine kind. */
+export function useMentionableEnvironments(
+  enabled: boolean,
+): ReadonlyArray<ComposerEnvironmentCandidate> {
+  return useAtomValue(enabled ? mentionableEnvironments : noMentionableEnvironments);
 }

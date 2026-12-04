@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 
 import type { InspectorContent } from "../features/layout/inspector-panes";
 import type { NativeLayoutMetrics } from "../lib/reserved-regions";
@@ -9,20 +9,54 @@ export const NativeWorkspaceModeContext = createContext(false);
  * slot (by route key) instead of on the shared route: a slot's header then never shows options
  * another slot set, and switching tabs has nothing left to update.
  */
-export interface WorkspaceSlotOptions {
-  readonly byRoute: ReadonlyMap<string, object>;
-  readonly set: (routeKey: string, options: object) => void;
+export function createWorkspaceSlotOptions() {
+  let snapshot: ReadonlyMap<string, object> = new Map();
+  const listeners = new Set<() => void>();
+  return {
+    headers: {
+      getSnapshot: () => snapshot,
+      subscribe(listener: () => void) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
+    set(routeKey: string, options: object) {
+      const previous = snapshot.get(routeKey);
+      if (
+        previous &&
+        Object.keys(options).every(
+          (key) =>
+            Object.hasOwn(previous, key) &&
+            Object.is(Reflect.get(previous, key), Reflect.get(options, key)),
+        )
+      )
+        return;
+      snapshot = new Map(snapshot).set(routeKey, { ...previous, ...options });
+      for (const listener of listeners) listener();
+    },
+  };
 }
-export const WorkspaceSlotOptionsContext = createContext<WorkspaceSlotOptions | null>(null);
 
-/** A route's options with whatever its screens set within this slot on top. */
-export function slotScreenOptions<Options extends object>(
-  slot: WorkspaceSlotOptions | null,
+type WorkspaceSlotOptions = ReturnType<typeof createWorkspaceSlotOptions>;
+export const WorkspaceSlotOptionsContext = createContext<{
+  readonly set: WorkspaceSlotOptions["set"];
+  // The inspector supplies its own bar and only needs the writer here.
+  readonly headers?: WorkspaceSlotOptions["headers"];
+} | null>(null);
+
+const noSubscription = () => () => {};
+
+export function useSlotScreenOptions<Options extends object>(
   routeKey: string | undefined,
-  options: Options,
+  base: Options,
 ): Options {
-  const own = routeKey === undefined ? undefined : slot?.byRoute.get(routeKey);
-  return own ? { ...options, ...own } : options;
+  const headers = use(WorkspaceSlotOptionsContext)?.headers;
+  const own = useSyncExternalStore(headers?.subscribe ?? noSubscription, () =>
+    routeKey === undefined ? undefined : headers?.getSnapshot().get(routeKey),
+  );
+  return own ? { ...base, ...own } : base;
 }
 
 /** Retained tabs must not update another tab's navigation options. */

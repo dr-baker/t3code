@@ -12,6 +12,7 @@ import {
 
 import {
   buildModelOptions,
+  currentModelOption,
   describeUnavailableModelSelection,
   groupByProvider,
   isModelSelectionUnavailable,
@@ -56,6 +57,15 @@ describe("mobile model options", () => {
 
     const options = buildModelOptions(config, selection, undefined, null);
 
+    for (const option of options) {
+      expect(currentModelOption(config, option.selection, null)).toEqual(option);
+    }
+    const missing = { ...selection, model: "missing" };
+    expect(currentModelOption(config, missing, null)).toEqual(
+      buildModelOptions(config, missing, undefined, null).find(
+        (option) => option.selection.model === missing.model,
+      ),
+    );
     expect(options).toMatchObject(
       sources.map((source) => ({
         key: `opencode_work:${source.id}/claude-fable-5`,

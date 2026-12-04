@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useLayoutEffect,
+  useInsertionEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -19,23 +20,6 @@ type Handler = (...args: never[]) => unknown;
 
 function createThreadScreenStore() {
   let current: ThreadScreenContent | null = null;
-  // One function per handler prop that calls the controller's latest handler, so a handler the
-  // controller recreates does not re-render the thread screen. Each thread gets its own set, so a
-  // send that awaits before calling its handler still reaches the thread it started on.
-  let handlers = {
-    thread: null as string | null,
-    latest: {} as Record<string, unknown>,
-    stable: new Map<string, Handler>(),
-  };
-  const handler = (key: string) => {
-    const set = handlers;
-    let stable = set.stable.get(key);
-    if (stable === undefined) {
-      stable = (...args) => (set.latest[key] as Handler | undefined)?.(...args);
-      set.stable.set(key, stable);
-    }
-    return stable;
-  };
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => current,
@@ -46,32 +30,8 @@ function createThreadScreenStore() {
       };
     },
     publish: (content: ThreadScreenContent) => {
-      let next = content;
-      if ("props" in content) {
-        const latest = content.props as unknown as Record<string, unknown>;
-        const thread = threadKey(content.props);
-        if (thread !== handlers.thread) handlers = { thread, latest, stable: new Map() };
-        else handlers.latest = latest;
-        const shown = current !== null && "props" in current ? current : null;
-        const shownProps = (shown?.props ?? {}) as Record<string, unknown>;
-        // Controllers rebuild arrays and records with the same contents on most renders; the
-        // screen keeps the ones it has, so its memoized feed and composer skip the update.
-        const props = Object.fromEntries(
-          Object.entries(latest).map(([key, value]) => [
-            key,
-            typeof value === "function"
-              ? handler(key)
-              : sameContents(shownProps[key], value)
-                ? shownProps[key]
-                : value,
-          ]),
-        ) as unknown as ThreadDetailScreenProps;
-        const sameProps = shown !== null && shallowEqual(shown.props, props);
-        // Unchanged props keep their identity, so only the header re-renders when it alone changed.
-        if (sameProps && shown.header === content.header) return;
-        next = { props: sameProps ? shown.props : props, header: content.header };
-      }
-      current = next;
+      if (current === content) return;
+      current = content;
       for (const listener of listeners) listener();
     },
   };
@@ -111,10 +71,16 @@ function shallowEqual(previous: object, next: object): boolean {
 
 const ThreadScreenContext = createContext<ReturnType<typeof createThreadScreenStore> | null>(null);
 
-function ThreadScreenOutlet() {
-  const store = useContext(ThreadScreenContext)!;
+function ThreadScreenOutlet({
+  store,
+}: {
+  readonly store: ReturnType<typeof createThreadScreenStore>;
+}) {
   const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  if (content === null) return null;
+  return content === null ? null : <ThreadScreenContentView content={content} />;
+}
+
+function ThreadScreenContentView({ content }: { readonly content: ThreadScreenContent }) {
   const screenProps = "props" in content ? content.props : null;
   const fallback = "fallback" in content ? content.fallback : null;
   return (
@@ -129,16 +95,63 @@ function ThreadScreenOutlet() {
 
 // Controllers can change from draft to live without replacing the native screen,
 // the keyboard host, or the editor. Publish before paint to avoid an intermediate frame.
-export function ThreadScreenHost({ children }: { readonly children: ReactNode }) {
-  const [store] = useState(createThreadScreenStore);
+export function ThreadScreenHost({
+  children,
+  draft,
+}: {
+  readonly children: ReactNode;
+  readonly draft: boolean;
+}) {
+  const [store, setStore] = useState(() => (draft ? createThreadScreenStore() : null));
+  if (draft && store === null) setStore(createThreadScreenStore());
   return (
     <ThreadScreenContext.Provider value={store}>
       {children}
-      <View className="flex-1 bg-screen android:bg-header">
-        <ThreadScreenOutlet />
-      </View>
+      {store !== null ? <ThreadScreenSurface store={store} /> : null}
     </ThreadScreenContext.Provider>
   );
+}
+
+function ThreadScreenSurface({
+  store,
+}: {
+  readonly store: ReturnType<typeof createThreadScreenStore>;
+}) {
+  return (
+    <View className="flex-1 bg-screen android:bg-header">
+      <ThreadScreenOutlet store={store} />
+    </View>
+  );
+}
+
+function BoundThreadScreen({ content }: { readonly content: ThreadScreenContent }) {
+  const host = useContext(ThreadScreenContext);
+  // A draft transfers ownership to a live controller without remounting its editor.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the draft host before paint when its owning controller changes
+  useLayoutEffect(() => host?.publish(content), [host, content]);
+  return host === null ? (
+    <View className="flex-1 bg-screen android:bg-header">
+      <ThreadScreenContentView content={content} />
+    </View>
+  ) : null;
+}
+
+function createThreadHandlers() {
+  const stable = new Map<string, Handler>();
+  let latest: Record<string, unknown> = {};
+  return {
+    commit(next: Record<string, unknown>) {
+      latest = next;
+    },
+    get(key: string) {
+      let handler = stable.get(key);
+      if (handler === undefined) {
+        handler = (...args) => (latest[key] as Handler | undefined)?.(...args);
+        stable.set(key, handler);
+      }
+      return handler;
+    },
+  };
 }
 
 /** Handler props reach the screen as stable functions; call them from handlers and effects only. */
@@ -146,12 +159,34 @@ export function ThreadScreenBinding({
   header,
   ...props
 }: ThreadDetailScreenProps & { readonly header?: ReactNode }) {
-  const store = useContext(ThreadScreenContext)!;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the route's thread screen props to the external store the outlet reads
-  useLayoutEffect(() => {
-    store.publish({ props, header });
-  });
-  return null;
+  const key = threadKey(props);
+  // A send awaiting on the old thread must still dispatch to its controller.
+  const [cache, setCache] = useState(() => ({
+    key,
+    handlers: createThreadHandlers(),
+    props: null as ThreadDetailScreenProps | null,
+  }));
+  const handlers = cache.key === key ? cache.handlers : createThreadHandlers();
+  const latest = props as unknown as Record<string, unknown>;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- child layout effects and input handlers must see the latest committed callbacks
+  useInsertionEffect(() => {
+    handlers.commit(latest);
+  }, [handlers, latest]);
+  const previous = cache.key === key ? cache.props : null;
+  const previousRecord = (previous ?? {}) as Record<string, unknown>;
+  const next = Object.fromEntries(
+    Object.entries(latest).map(([name, value]) => [
+      name,
+      typeof value === "function"
+        ? handlers.get(name)
+        : sameContents(previousRecord[name], value)
+          ? previousRecord[name]
+          : value,
+    ]),
+  ) as unknown as ThreadDetailScreenProps;
+  const normalized = previous && shallowEqual(previous, next) ? previous : next;
+  if (normalized !== previous) setCache({ key, props: normalized, handlers });
+  return <BoundThreadScreen content={{ props: normalized, header }} />;
 }
 
 export function ThreadScreenFallback({
@@ -161,10 +196,5 @@ export function ThreadScreenFallback({
   readonly children: ReactNode;
   readonly header?: ReactNode;
 }) {
-  const store = useContext(ThreadScreenContext)!;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the fallback content and header to the external store the outlet reads
-  useLayoutEffect(() => {
-    store.publish({ fallback: children, header });
-  });
-  return null;
+  return <BoundThreadScreen content={{ fallback: children, header }} />;
 }

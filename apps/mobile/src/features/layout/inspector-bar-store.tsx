@@ -3,8 +3,6 @@ import { createContext, useMemo, useState } from "react";
 /** Closes the inspector from its bar: hides the column, or dismisses the sheet. */
 export const InspectorCloseContext = createContext<(() => void) | null>(null);
 
-const NO_ROUTES: ReadonlyMap<string, object> = new Map();
-
 /** The options a pane's AppBar sets. External so a write re-renders the bar, not the pane. */
 function createInspectorBarStore() {
   let snapshot: object | undefined;
@@ -31,7 +29,6 @@ export function useInspectorBarSlot() {
   const [store] = useState(createInspectorBarStore);
   const slot = useMemo(
     () => ({
-      byRoute: NO_ROUTES,
       set: (_routeKey: string, options: object) => store.set(options),
     }),
     [store],

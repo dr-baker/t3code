@@ -19,10 +19,17 @@ export function ThreadSideChatsRow(props: {
   readonly threadId: ThreadId;
 }) {
   const sideChats = useSideChats({ environmentId: props.environmentId, threadId: props.threadId });
+  if (sideChats.length === 0) return null;
+  return <SideChatButtons sideChats={sideChats} environmentId={props.environmentId} />;
+}
+
+function SideChatButtons(props: {
+  readonly sideChats: ReturnType<typeof useSideChats>;
+  readonly environmentId: EnvironmentId;
+}) {
   const openLinkedThread = useOpenLinkedThread();
   const { confirmDeleteThread } = useThreadListActions();
   const gt = useGT();
-  if (sideChats.length === 0) return null;
   return (
     <View
       className={cn(
@@ -40,7 +47,7 @@ export function ThreadSideChatsRow(props: {
       </Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
         <View className="flex-row gap-1 pr-4">
-          {sideChats.map((sideChat) => {
+          {props.sideChats.map((sideChat) => {
             const needs =
               sideChat.hasPendingApprovals || sideChat.pendingSubagentRequest === "approval"
                 ? "approval"

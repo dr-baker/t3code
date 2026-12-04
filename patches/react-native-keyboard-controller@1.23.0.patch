@@ -131,12 +131,14 @@ index ae97d611a7f727ebbb0e17eabbb3294e1cc76a2f..2ea1d2ddd3fac6ad418d97c700ab885f
    @objc public init(
      handler: @escaping (NSString, NSNumber, NSNumber, NSNumber, NSNumber) -> Void,
 diff --git a/lib/commonjs/components/KeyboardChatScrollView/index.js b/lib/commonjs/components/KeyboardChatScrollView/index.js
-index 0b78ff38d8f0a2360632df3d9988c0c32bd56b99..9600d6c8ac857a3f56753f49b5a52e3eb830eaba 100644
+index 0b78ff38d8f0a2360632df3d9988c0c32bd56b99..b03922390d9a5077e32683d05d925e61968608fc 100644
 --- a/lib/commonjs/components/KeyboardChatScrollView/index.js
 +++ b/lib/commonjs/components/KeyboardChatScrollView/index.js
-@@ -28,9 +28,12 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+@@ -27,10 +27,14 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+   freeze = false,
    offset = 0,
    extraContentPadding = ZERO_CONTENT_PADDING,
++  initialViewportHeight = 0,
    blankSpace = ZERO_BLANK_SPACE,
 +  adjustedInsetCompensation = 0,
 +  adjustedStartInsetCompensation = 0,
@@ -147,7 +149,7 @@ index 0b78ff38d8f0a2360632df3d9988c0c32bd56b99..9600d6c8ac857a3f56753f49b5a52e3e
    onEndVisible,
    ...rest
  }, ref) => {
-@@ -54,6 +57,8 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+@@ -54,6 +58,8 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
      offset,
      blankSpace,
      extraContentPadding,
@@ -156,7 +158,7 @@ index 0b78ff38d8f0a2360632df3d9988c0c32bd56b99..9600d6c8ac857a3f56753f49b5a52e3e
      initialContentOffsetY: (_rest$contentOffset = rest.contentOffset) === null || _rest$contentOffset === void 0 ? void 0 : _rest$contentOffset.y
    });
    (0, _useExtraContentPadding.useExtraContentPadding)({
-@@ -61,6 +66,8 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+@@ -61,6 +67,8 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
      extraContentPadding,
      keyboardPadding: padding,
      blankSpace,
@@ -165,7 +167,7 @@ index 0b78ff38d8f0a2360632df3d9988c0c32bd56b99..9600d6c8ac857a3f56753f49b5a52e3e
      scroll,
      layout,
      size,
-@@ -72,7 +79,8 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+@@ -72,7 +80,8 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
    (0, _useFrozenPadding.useFrozenPadding)({
      freeze: freezeSV,
      offset,
@@ -175,14 +177,18 @@ index 0b78ff38d8f0a2360632df3d9988c0c32bd56b99..9600d6c8ac857a3f56753f49b5a52e3e
    });
    (0, _useEndVisible.useEndVisible)({
      scroll,
-@@ -91,10 +99,26 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+@@ -89,12 +98,29 @@ const KeyboardChatScrollView = /*#__PURE__*/(0, _react.forwardRef)(({
+   // larger values only allow scrolling to a fully blank screen which is not
+   // the use case for this library. If you found this comment and it causes
    // a bug for you, please open an issue.
-   const totalPadding = (0, _reanimated.useDerivedValue)(() => Math.min(layout.value.height, Math.max(blankSpace.value, padding.value + extraContentPadding.value)));
- 
+-  const totalPadding = (0, _reanimated.useDerivedValue)(() => Math.min(layout.value.height, Math.max(blankSpace.value, padding.value + extraContentPadding.value)));
++  const initialHeight = _reactNative.Platform.OS === "ios" ? initialViewportHeight : 0;
++  const totalPadding = (0, _reanimated.useDerivedValue)(() => Math.min((layout.value.height || initialHeight), Math.max(blankSpace.value, padding.value + extraContentPadding.value)));
++
 +  // iOS applies the destination contentInset and contentOffset together at
 +  // keyboard-animation start. Report the presentation height only while it is larger
 +  // (closing): a smaller one sends end-following short of the native end, so it bounces.
-+  const reportedPadding = (0, _reanimated.useDerivedValue)(() => _reactNative.Platform.OS === "ios" ? Math.max(totalPadding.value, Math.min(layout.value.height, Math.max(blankSpace.value, currentHeight.value + extraContentPadding.value))) : totalPadding.value);
++  const reportedPadding = (0, _reanimated.useDerivedValue)(() => _reactNative.Platform.OS === "ios" ? Math.max(totalPadding.value, Math.min((layout.value.height || initialHeight), Math.max(blankSpace.value, currentHeight.value + extraContentPadding.value))) : totalPadding.value);
 +
 +  // Mirror the effective bottom padding (keyboard + composer + blank floor)
 +  // to the consumer - a virtualized list needs it in its own scroll math or
@@ -194,6 +200,7 @@ index 0b78ff38d8f0a2360632df3d9988c0c32bd56b99..9600d6c8ac857a3f56753f49b5a52e3e
 +      });
 +    }
 +  }, [onContentInsetChange]);
+-
 +
    // Scroll indicator inset = keyboard + extraContentPadding (excludes blankSpace).
    // Apps that render into the unsafe area can supply a negative
@@ -431,7 +438,7 @@ index f27c5a095129cf60831088a73ce94d44f3ba52cd..3c2f7569510d0a56fd937b6e91a6adc0
    const keepFocus = (options === null || options === void 0 ? void 0 : options.keepFocus) ?? false;
    const animated = (options === null || options === void 0 ? void 0 : options.animated) ?? true;
 diff --git a/lib/module/components/KeyboardChatScrollView/index.js b/lib/module/components/KeyboardChatScrollView/index.js
-index e0c83918d9569e2ff541e45d31460121c73ec225..724c62e2892f75f6bb53844b84c1ade1bf87c7ec 100644
+index e0c83918d9569e2ff541e45d31460121c73ec225..c0fd14a05eaeae8e78c066511289c73bdb830439 100644
 --- a/lib/module/components/KeyboardChatScrollView/index.js
 +++ b/lib/module/components/KeyboardChatScrollView/index.js
 @@ -1,9 +1,9 @@
@@ -447,9 +454,11 @@ index e0c83918d9569e2ff541e45d31460121c73ec225..724c62e2892f75f6bb53844b84c1ade1
  import useCombinedRef from "../hooks/useCombinedRef";
  import ScrollViewWithBottomPadding from "../ScrollViewWithBottomPadding";
  import { useChatKeyboard } from "./useChatKeyboard";
-@@ -21,9 +21,12 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+@@ -20,10 +20,14 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+   freeze = false,
    offset = 0,
    extraContentPadding = ZERO_CONTENT_PADDING,
++  initialViewportHeight = 0,
    blankSpace = ZERO_BLANK_SPACE,
 +  adjustedInsetCompensation = 0,
 +  adjustedStartInsetCompensation = 0,
@@ -460,7 +469,7 @@ index e0c83918d9569e2ff541e45d31460121c73ec225..724c62e2892f75f6bb53844b84c1ade1
    onEndVisible,
    ...rest
  }, ref) => {
-@@ -47,6 +50,8 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+@@ -47,6 +51,8 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
      offset,
      blankSpace,
      extraContentPadding,
@@ -469,7 +478,7 @@ index e0c83918d9569e2ff541e45d31460121c73ec225..724c62e2892f75f6bb53844b84c1ade1
      initialContentOffsetY: (_rest$contentOffset = rest.contentOffset) === null || _rest$contentOffset === void 0 ? void 0 : _rest$contentOffset.y
    });
    useExtraContentPadding({
-@@ -54,6 +59,8 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+@@ -54,6 +60,8 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
      extraContentPadding,
      keyboardPadding: padding,
      blankSpace,
@@ -478,7 +487,7 @@ index e0c83918d9569e2ff541e45d31460121c73ec225..724c62e2892f75f6bb53844b84c1ade1
      scroll,
      layout,
      size,
-@@ -65,7 +72,8 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+@@ -65,7 +73,8 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
    useFrozenPadding({
      freeze: freezeSV,
      offset,
@@ -488,14 +497,18 @@ index e0c83918d9569e2ff541e45d31460121c73ec225..724c62e2892f75f6bb53844b84c1ade1
    });
    useEndVisible({
      scroll,
-@@ -84,10 +92,26 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+@@ -82,12 +91,29 @@ const KeyboardChatScrollView = /*#__PURE__*/forwardRef(({
+   // larger values only allow scrolling to a fully blank screen which is not
+   // the use case for this library. If you found this comment and it causes
    // a bug for you, please open an issue.
-   const totalPadding = useDerivedValue(() => Math.min(layout.value.height, Math.max(blankSpace.value, padding.value + extraContentPadding.value)));
- 
+-  const totalPadding = useDerivedValue(() => Math.min(layout.value.height, Math.max(blankSpace.value, padding.value + extraContentPadding.value)));
++  const initialHeight = Platform.OS === "ios" ? initialViewportHeight : 0;
++  const totalPadding = useDerivedValue(() => Math.min((layout.value.height || initialHeight), Math.max(blankSpace.value, padding.value + extraContentPadding.value)));
++
 +  // iOS applies the destination contentInset and contentOffset together at
 +  // keyboard-animation start. Report the presentation height only while it is larger
 +  // (closing): a smaller one sends end-following short of the native end, so it bounces.
-+  const reportedPadding = useDerivedValue(() => Platform.OS === "ios" ? Math.max(totalPadding.value, Math.min(layout.value.height, Math.max(blankSpace.value, currentHeight.value + extraContentPadding.value))) : totalPadding.value);
++  const reportedPadding = useDerivedValue(() => Platform.OS === "ios" ? Math.max(totalPadding.value, Math.min((layout.value.height || initialHeight), Math.max(blankSpace.value, currentHeight.value + extraContentPadding.value))) : totalPadding.value);
 +
 +  // Mirror the effective bottom padding (keyboard + composer + blank floor)
 +  // to the consumer - a virtualized list needs it in its own scroll math or
@@ -507,6 +520,7 @@ index e0c83918d9569e2ff541e45d31460121c73ec225..724c62e2892f75f6bb53844b84c1ade1
 +      });
 +    }
 +  }, [onContentInsetChange]);
+-
 +
    // Scroll indicator inset = keyboard + extraContentPadding (excludes blankSpace).
    // Apps that render into the unsafe area can supply a negative
@@ -744,10 +758,19 @@ index 01aad2effee498a8daec55e1d4644a5fbc723765..1140b706265d6c4295581c96b82b27bb
    const keepFocus = (options === null || options === void 0 ? void 0 : options.keepFocus) ?? false;
    const animated = (options === null || options === void 0 ? void 0 : options.animated) ?? true;
 diff --git a/lib/typescript/components/KeyboardChatScrollView/types.d.ts b/lib/typescript/components/KeyboardChatScrollView/types.d.ts
-index eba1514c2d94ae42c024da3882475567a8e8260b..6597d80df11f973ceb2f52c30ee0ece8bd812402 100644
+index eba1514c2d94ae42c024da3882475567a8e8260b..90a52733b8826be40f2f4ad3ef6fb6694aef97f9 100644
 --- a/lib/typescript/components/KeyboardChatScrollView/types.d.ts
 +++ b/lib/typescript/components/KeyboardChatScrollView/types.d.ts
-@@ -88,6 +88,10 @@ export type KeyboardChatScrollViewProps = {
+@@ -59,6 +59,8 @@ export type KeyboardChatScrollViewProps = {
+      * Default is `undefined` (no extra padding).
+      */
+     extraContentPadding?: SharedValue<number>;
++    /** Caps initial iOS padding until the scroll view measures its viewport. */
++    initialViewportHeight?: number;
+     /**
+      * When `true`, applies a runtime workaround for a React Native 0.81+ bug
+      * where the ScrollView's `contentInset` area does not respond to touch/scroll
+@@ -88,6 +90,10 @@ export type KeyboardChatScrollViewProps = {
       * Default is `undefined` (equivalent to `0` — no minimum floor).
       */
      blankSpace?: SharedValue<number>;
@@ -818,7 +841,7 @@ index 5c92b3850e21039eb7f11eb2944e2478c0ebab88..01d310135f5328f687087db09d9efb6a
 +declare function useFrozenPadding({ freeze, offset, padding, currentHeight, }: UseFrozenPaddingOptions): void;
  export { useFrozenPadding };
 diff --git a/src/components/KeyboardChatScrollView/index.tsx b/src/components/KeyboardChatScrollView/index.tsx
-index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974ac318301 100644
+index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..7dcf40a82577b8ce05f338edf9ff5ec05717aa5d 100644
 --- a/src/components/KeyboardChatScrollView/index.tsx
 +++ b/src/components/KeyboardChatScrollView/index.tsx
 @@ -1,9 +1,13 @@
@@ -838,9 +861,11 @@ index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974
  import useCombinedRef from "../hooks/useCombinedRef";
  import ScrollViewWithBottomPadding from "../ScrollViewWithBottomPadding";
  
-@@ -35,9 +39,12 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
+@@ -34,10 +38,14 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
+       freeze = false,
        offset = 0,
        extraContentPadding = ZERO_CONTENT_PADDING,
++      initialViewportHeight = 0,
        blankSpace = ZERO_BLANK_SPACE,
 +      adjustedInsetCompensation = 0,
 +      adjustedStartInsetCompensation = 0,
@@ -851,7 +876,7 @@ index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974
        onEndVisible,
        ...rest
      },
-@@ -64,6 +71,8 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
+@@ -64,6 +72,8 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
        offset,
        blankSpace,
        extraContentPadding,
@@ -860,7 +885,7 @@ index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974
        initialContentOffsetY: rest.contentOffset?.y,
      });
  
-@@ -72,6 +81,8 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
+@@ -72,6 +82,8 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
        extraContentPadding,
        keyboardPadding: padding,
        blankSpace,
@@ -869,7 +894,7 @@ index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974
        scroll,
        layout,
        size,
-@@ -85,6 +96,7 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
+@@ -85,6 +97,7 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
        freeze: freezeSV,
        offset,
        padding,
@@ -877,7 +902,16 @@ index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974
      });
  
      useEndVisible({
-@@ -109,13 +121,40 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
+@@ -102,20 +115,48 @@ const KeyboardChatScrollView: React.ForwardRefExoticComponent<
+     // larger values only allow scrolling to a fully blank screen which is not
+     // the use case for this library. If you found this comment and it causes
+     // a bug for you, please open an issue.
++    const initialHeight = Platform.OS === "ios" ? initialViewportHeight : 0;
+     const totalPadding = useDerivedValue(() =>
+       Math.min(
+-        layout.value.height,
++        (layout.value.height || initialHeight),
+         Math.max(blankSpace.value, padding.value + extraContentPadding.value),
        ),
      );
  
@@ -894,7 +928,7 @@ index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974
 +        ? Math.max(
 +            totalPadding.value,
 +            Math.min(
-+              layout.value.height,
++              (layout.value.height || initialHeight),
 +              Math.max(blankSpace.value, currentHeight.value + extraContentPadding.value),
 +            ),
 +          )
@@ -924,10 +958,19 @@ index 935bc71dabad6cd5c82bab77f64b5b6e1e5dc9b6..5306506e791c64e6c64abc91499c8974
        (e: LayoutChangeEvent) => {
          onLayoutInternal(e);
 diff --git a/src/components/KeyboardChatScrollView/types.ts b/src/components/KeyboardChatScrollView/types.ts
-index b7c98c8ede80f690c8c9ad60263efe3ebd5b73df..e1012a80d59ff172396ff17550cb8402d5ba5673 100644
+index b7c98c8ede80f690c8c9ad60263efe3ebd5b73df..c816abca0d3413dedc410a35ef3ef047c7fcea81 100644
 --- a/src/components/KeyboardChatScrollView/types.ts
 +++ b/src/components/KeyboardChatScrollView/types.ts
-@@ -93,6 +93,17 @@ export type KeyboardChatScrollViewProps = {
+@@ -64,6 +64,8 @@ export type KeyboardChatScrollViewProps = {
+    * Default is `undefined` (no extra padding).
+    */
+   extraContentPadding?: SharedValue<number>;
++  /** Caps initial iOS padding until the scroll view measures its viewport. */
++  initialViewportHeight?: number;
+   /**
+    * When `true`, applies a runtime workaround for a React Native 0.81+ bug
+    * where the ScrollView's `contentInset` area does not respond to touch/scroll
+@@ -93,6 +95,17 @@ export type KeyboardChatScrollViewProps = {
     * Default is `undefined` (equivalent to `0` — no minimum floor).
     */
    blankSpace?: SharedValue<number>;

@@ -92,6 +92,7 @@ import {
 import { composerAttachmentUploadKey } from "../../lib/composerAttachmentUploadQueue";
 import {
   buildModelOptions,
+  currentModelOption,
   isModelSelectionUnavailable,
   serverConfigForCwd,
 } from "../../lib/modelOptions";
@@ -111,8 +112,7 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
-import { useComposerCommandMenu } from "./use-composer-command-menu";
-import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
+import { useComposerCommandInput, useComposerCommandMenu } from "./use-composer-command-menu";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   ComposerDictationCancelAction,
@@ -134,8 +134,6 @@ import {
 
 export const COMPOSER_COLLAPSED_CHROME = 60;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
-
-const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 
 export interface ThreadComposerProps {
   readonly isDraft?: boolean;
@@ -193,7 +191,6 @@ export interface ThreadComposerProps {
     stillSendable?: () => boolean,
   ) => Promise<MessageId | null>;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
-  readonly canSwitchProvider: boolean;
   readonly onHeightChange?: (height: number) => void;
   readonly onEditorFocusChange?: (focused: boolean) => void;
 }
@@ -260,10 +257,86 @@ function SendActionButton(props: {
   );
 }
 
+function ThreadComposerCommandMenu({
+  input,
+  composer,
+  ownerKey,
+  draftMessage,
+  selectedProviderStatus,
+  offersUsageLimits,
+  onUsageLimits,
+  onOpenModelPicker,
+}: {
+  readonly input: ReturnType<typeof useComposerCommandInput>;
+  readonly composer: ThreadComposerProps;
+  readonly ownerKey: string;
+  readonly draftMessage: string;
+  readonly selectedProviderStatus: Parameters<
+    typeof useComposerCommandMenu
+  >[0]["selectedProviderStatus"];
+  readonly offersUsageLimits: boolean;
+  readonly onUsageLimits: (() => void) | undefined;
+  readonly onOpenModelPicker: () => void;
+}) {
+  const project = useProject(
+    input.trigger?.kind === "pull-request"
+      ? scopeProjectRef(composer.environmentId, composer.selectedThread.projectId)
+      : null,
+  );
+  const hasMention = input.trigger?.kind === "path";
+  const mentionableEnvironments = useMentionableEnvironments(
+    hasMention && offersLinkedEnvironments(composer.serverConfig),
+  );
+  // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
+  const getMentionModelOptions = () =>
+    buildModelOptions(
+      composer.serverConfig,
+      composer.selectedThread.modelSelection,
+      undefined,
+      composer.selectedThread.projectId,
+    );
+  const menu = useComposerCommandMenu({
+    input,
+    draftMessage,
+    ownerKey,
+    environmentId: composer.environmentId,
+    threadShells: useVisibleThreadShells(hasMention),
+    environments: mentionableEnvironments,
+    linkedEnvironments: useLinkedEnvironments(hasMention ? composer.environmentId : null),
+    currentThreadId: composer.selectedThread.id,
+    projectCwd: composer.projectCwd,
+    pullRequestProjectId: composer.serverConfig ? (project?.id ?? null) : null,
+    pullRequestRepository: project?.repositoryIdentity?.displayName ?? null,
+    threadPullRequests: composer.selectedThread.pullRequests,
+    selectedProviderStatus,
+    hasThread: !composer.isDraft,
+    hasCompactableConversation: composer.hasCompactableConversation,
+    onChangeDraftMessage: composer.onChangeDraftMessage,
+    offersUsageLimits,
+    onUsageLimits,
+    onOpenModelPicker,
+    getModelOptions: getMentionModelOptions,
+    modelProviders: composer.serverConfig?.providers,
+    ...(composer.onFreshSession === undefined ? {} : { onFreshSession: composer.onFreshSession }),
+    offersSideChat: composer.offersSideChat === true,
+  });
+  if (!input.trigger || (!menu.items.length && input.trigger.kind !== "pull-request")) return null;
+  return (
+    <ComposerPopoverAnchor>
+      <ComposerCommandPopover
+        items={menu.items}
+        triggerKind={input.trigger.kind}
+        isLoading={menu.isLoading}
+        error={menu.error}
+        onSelect={menu.onSelect}
+      />
+    </ComposerPopoverAnchor>
+  );
+}
+
 export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
   const gt = useGT();
   const messages = useMessages();
-  const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const composerPanel = materialTheme["--color-composer-panel"];
   const navigation = useNavigation();
@@ -425,49 +498,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     return report !== null;
   };
 
-  const mentionableEnvironments = useMentionableEnvironments();
-  // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
-  const mentionModelOptions = buildModelOptions(
-    props.serverConfig,
-    currentModelSelection,
-    undefined,
-    props.selectedThread.projectId,
-  );
-  const composerMenu = useComposerCommandMenu({
-    draftMessage: draftMessage,
+  const commandInput = useComposerCommandInput({
+    draftMessage,
     ownerKey: composerDraftKey,
     environmentId: props.environmentId,
-    threadShells: useVisibleThreadShells(),
-    environments: offersLinkedEnvironments(props.serverConfig)
-      ? mentionableEnvironments
-      : NO_MACHINES,
-    linkedEnvironments: useLinkedEnvironments(props.environmentId),
-    currentThreadId: props.selectedThread.id,
     projectCwd: props.projectCwd,
-    pullRequestProjectId: props.serverConfig ? (project?.id ?? null) : null,
-    pullRequestRepository: project?.repositoryIdentity?.displayName ?? null,
-    threadPullRequests: props.selectedThread.pullRequests,
     selectedProviderStatus,
-    hasThread: !props.isDraft,
-    hasCompactableConversation: props.hasCompactableConversation,
-    onChangeDraftMessage: props.onChangeDraftMessage,
-    offersUsageLimits: usageLimitsOffered,
-    onUsageLimits:
-      usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
-    onOpenModelPicker: settingsSheetPresentation.open,
-    modelOptions: mentionModelOptions,
-    modelProviders: props.serverConfig?.providers,
-    ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
-    offersSideChat: props.offersSideChat === true,
+    focused: isFocused,
   });
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
     label: props.selectedThread.title || gt("Untitled thread"),
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
-    selection: composerMenu.selection,
+    selection: commandInput.selection,
     hidden: props.hidden,
     onChangeDraftMessage: (text) => setComposerDraftText(composerDraftKey, text),
-    onChangeSelection: composerMenu.onSelectionChange,
+    onChangeSelection: commandInput.onSelectionChange,
   });
   const isSubmissionLocked =
     props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
@@ -479,8 +525,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
   const isExpanded = isFocused || settingsSheetPresentation.keepsComposerExpanded;
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
-  const [compactRowWidth, setCompactRowWidth] = useState(0);
-  const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
+  const [compactAttachmentLimit, setCompactAttachmentLimit] = useState(1);
   const compactEditor = useCompactComposerEditor(bodyText, draftMessage, {
     animate: Platform.OS === "ios",
     collapseDraft: Platform.OS === "ios" && !isExpanded,
@@ -616,21 +661,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onSubmit: (followUp) => void handleSend(followUp),
   });
 
-  const lockedProviderInstanceId = props.canSwitchProvider
-    ? undefined
-    : currentModelSelection.instanceId;
-  const modelOptions = buildModelOptions(
+  const modelOption = currentModelOption(
     serverConfigForCwd(props.serverConfig, props.projectCwd),
     currentModelSelection,
-    lockedProviderInstanceId,
     props.selectedThread.projectId,
   );
-  const currentModelOption =
-    modelOptions.find(
-      (option) =>
-        option.selection.instanceId === currentModelSelection.instanceId &&
-        option.selection.model === currentModelSelection.model,
-    ) ?? null;
   const openSettings = () => {
     settingsSheetPresentation.open();
   };
@@ -707,7 +742,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
-        modelOption={currentModelOption}
+        modelOption={modelOption}
         selection={currentModelSelection}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
@@ -746,7 +781,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     ) : null;
 
   return (
-    <Animated.View
+    <View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
       className="px-[12px]"
       style={{
@@ -765,23 +800,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         }
         pointerEvents="none"
       />
-      <Animated.View
-        className="relative w-full self-center"
-        style={{ maxWidth: props.contentMaxWidth }}
-      >
+      <View className="relative w-full self-center" style={{ maxWidth: props.contentMaxWidth }}>
         {props.draftControls}
-        {!isSubmissionLocked &&
-        composerMenu.trigger &&
-        (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
-          <ComposerPopoverAnchor>
-            <ComposerCommandPopover
-              items={composerMenu.items}
-              triggerKind={composerMenu.trigger.kind}
-              isLoading={composerMenu.isLoading}
-              error={composerMenu.error}
-              onSelect={composerMenu.onSelect}
-            />
-          </ComposerPopoverAnchor>
+        {!isSubmissionLocked && commandInput.trigger ? (
+          <ThreadComposerCommandMenu
+            input={commandInput}
+            composer={props}
+            ownerKey={composerDraftKey}
+            draftMessage={draftMessage}
+            selectedProviderStatus={selectedProviderStatus}
+            offersUsageLimits={usageLimitsOffered}
+            onUsageLimits={
+              usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined
+            }
+            onOpenModelPicker={settingsSheetPresentation.open}
+          />
         ) : null}
 
         {selectedProviderStatus?.compatibilityAdvisory?.message &&
@@ -814,7 +847,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         ) : null}
 
         <ComposerSurface
-          animateLayout={false}
           style={{
             borderRadius: usesLargeControls ? 31 : 27,
             borderCurve: "circular",
@@ -846,7 +878,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           <View
             onLayout={(event) => {
               compactEditor.onRowLayout(event);
-              setCompactRowWidth(event.nativeEvent.layout.width);
+              setCompactAttachmentLimit(event.nativeEvent.layout.width >= 500 ? 3 : 1);
             }}
           >
             <ComposerDictationDraftContent
@@ -915,13 +947,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   value={draftMessage}
                   // The save uses a draft snapshot; further typing would be discarded on success.
                   readOnly={isSubmissionLocked}
-                  skills={composerMenu.skills}
-                  selection={composerMenu.selection}
+                  skills={commandInput.skills}
+                  selection={commandInput.selection}
                   onChangeText={(text) => {
                     perfProbe?.key();
                     if (!isSubmissionLocked) props.onChangeDraftMessage(text);
                   }}
-                  onSelectionChange={composerMenu.onSelectionChange}
+                  onSelectionChange={commandInput.onSelectionChange}
                   onPasteImages={(uris) => {
                     if (isSubmissionLocked) return;
                     pendingNativeImagePasteCountRef.current += 1;
@@ -944,7 +976,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       });
                       const selection = { start: insertion.cursor, end: insertion.cursor };
                       props.onChangeDraftMessage(insertion.value);
-                      composerMenu.onSelectionChange(selection);
+                      commandInput.onSelectionChange(selection);
                     };
                     const capabilities = props.serverConfig?.environment.capabilities;
                     const advertisedMax = capabilities?.fileAttachments?.maxUploadBytes;
@@ -1097,7 +1129,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               </View>
             </ComposerDictationDraftContent>
           </View>
-          <Animated.View
+          <View
             accessibilityElementsHidden={!isToolbarVisible}
             collapsable={false}
             importantForAccessibility={isToolbarVisible ? "auto" : "no-hide-descendants"}
@@ -1165,7 +1197,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 </View>
               </ComposerToolbarRow>
             </ComposerDictationToolbar>
-          </Animated.View>
+          </View>
         </ComposerSurface>
 
         {props.connectionState === "connected" && operateDenied ? (
@@ -1173,10 +1205,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             <T>This connection cannot control this task. You can still edit your draft.</T>
           </Text>
         ) : null}
-      </Animated.View>
+      </View>
 
-      <VideoPreviewModal source={previewVideo} onRequestClose={closePreview} />
-      <FilePreviewModal source={previewFile} onRequestClose={closePreview} />
-    </Animated.View>
+      {previewVideo !== null ? (
+        <VideoPreviewModal source={previewVideo} onRequestClose={closePreview} />
+      ) : null}
+      {previewFile !== null ? (
+        <FilePreviewModal source={previewFile} onRequestClose={closePreview} />
+      ) : null}
+    </View>
   );
 };

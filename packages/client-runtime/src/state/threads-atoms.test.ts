@@ -233,6 +233,7 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
 
   return {
     registry,
+    runtime,
     makeRegistry,
     rawAtoms: raw,
     stateAtom,
@@ -271,6 +272,21 @@ describe("createEnvironmentThreadStateAtoms", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
+
+  it.effect("starts a cold subscription during the opening mount on a ready connection", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const releaseRuntime = h.registry.mount(h.runtime);
+      yield* AtomRegistry.toStream(h.registry, h.runtime).pipe(
+        Stream.filter((value) => value._tag === "Success"),
+        Stream.runHead,
+      );
+      const unmount = h.registry.mount(h.stateAtom);
+      expect(h.counts().opened).toBe(1);
+      unmount();
+      releaseRuntime();
+    }),
+  );
 
   it.effect("keeps warm data and resumes a completed cursor without loading another snapshot", () =>
     Effect.gen(function* () {

@@ -2,7 +2,7 @@ import { useIsFocused } from "@react-navigation/native";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useAudioPlayerStatus } from "expo-audio";
 import { useGT, useMessages } from "gt-react-native";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Pressable, View } from "react-native";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { filePreviewKey } from "../../lib/filePreviewGallery";
@@ -11,7 +11,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useFullscreenVideoOpen, useMediaAudioSessionHold } from "../../lib/videoAudioSession";
 import { useRefreshAssetUrl } from "../../state/assets";
-import { ThreadMediaRetainContext, ThreadMediaVisibleContext } from "./ThreadMarkdownVideo";
+import { ThreadMediaRowContext } from "./ThreadMarkdownVideo";
 import {
   acquireAudioSession,
   activateAudioSession,
@@ -261,9 +261,9 @@ function VisibleFilePreview(
 }
 
 export function ThreadInlineFilePreview(props: PreviewProps) {
-  const visible = useContext(ThreadMediaVisibleContext);
+  const visibility = useContext(ThreadMediaRowContext);
+  const visible = useSyncExternalStore(visibility.subscribe, visibility.getSnapshot);
   const focused = useIsFocused();
-  const retainRow = useContext(ThreadMediaRetainContext);
   // Unmounting disposes the native player, so a started player stays mounted off-screen
   // (and its feed row out of recycling) until it finishes or fails. Leaving the screen
   // disposes it, so the latch resets too; the feed drops its row pin on blur itself.
@@ -271,7 +271,7 @@ export function ThreadInlineFilePreview(props: PreviewProps) {
   if (!focused && playbackActive) setPlaybackActive(false);
   const onPlaybackActivityChange = (active: boolean) => {
     setPlaybackActive(active);
-    retainRow(active);
+    visibility.retain(active);
   };
   return (
     <View

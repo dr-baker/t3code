@@ -20,7 +20,7 @@ vi.mock("./ThreadDetailScreen", () => ({
   ThreadDetailScreen: (props: Record<string, unknown>) => {
     screen.renders += 1;
     screen.props = props;
-    return null;
+    return <input />;
   },
 }));
 
@@ -42,17 +42,18 @@ function Controller(props: {
   );
 }
 
-describe("ThreadScreenHost", () => {
+describe.each([true, false])("ThreadScreenHost (draft host %s)", (draft) => {
   it("re-renders the thread screen only when its data changes", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+    screen.renders = 0;
     const container = document.createElement("div");
     const root = createRoot(container);
     using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
     const render = (title: string, feed: ReadonlyArray<string>, reply: string) =>
       act(() =>
         root.render(
-          <ThreadScreenHost>
+          <ThreadScreenHost draft={draft}>
             <Controller title={title} feed={feed} onSendMessage={() => reply} />
           </ThreadScreenHost>,
         ),
@@ -87,7 +88,7 @@ describe("ThreadScreenHost", () => {
     const render = (threadId: string, reply: string) =>
       act(() =>
         root.render(
-          <ThreadScreenHost>
+          <ThreadScreenHost draft={draft}>
             <Controller title="t" feed={[]} threadId={threadId} onSendMessage={() => reply} />
           </ThreadScreenHost>,
         ),
@@ -101,4 +102,31 @@ describe("ThreadScreenHost", () => {
     const sendOnB = screen.props!.onSendMessage as () => string;
     expect(sendOnB()).toBe("from b");
   });
+});
+
+it("keeps the editor mounted when a live controller replaces the draft controller", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  const render = (draft: boolean) =>
+    act(() =>
+      root.render(
+        <ThreadScreenHost draft={draft}>
+          <Controller
+            key={draft ? "draft" : "live"}
+            title="Task"
+            feed={[]}
+            onSendMessage={() => "sent"}
+          />
+        </ThreadScreenHost>,
+      ),
+    );
+
+  render(true);
+  const editor = container.querySelector("input");
+  expect(editor).not.toBeNull();
+  render(false);
+  expect(container.querySelector("input")).toBe(editor);
 });

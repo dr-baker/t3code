@@ -116,9 +116,12 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
     get.mount(eventsAtom);
     const cached = get.once(listAtom);
     if (AsyncResult.isSuccess(cached)) state = applyList(cached.value) ?? state;
-    queueMicrotask(() => {
-      if (!disposed) get.refresh(listAtom);
-    });
+    // A cold mount already requested the list. A cached result can miss events while unmounted.
+    if (!AsyncResult.isInitial(cached) && !cached.waiting) {
+      queueMicrotask(() => {
+        if (!disposed) get.refresh(listAtom);
+      });
+    }
     return state;
   }).pipe(Atom.setIdleTTL(1_000), Atom.withLabel(`mobile-preview-tabs:${threadKey}`));
 });

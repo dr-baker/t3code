@@ -257,18 +257,6 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     }),
     [gt],
   );
-  // The library's built-in selection menu items default to English labels.
-  const selectionMenuConfig = useMemo<TextSelectionMenuConfig>(
-    () => ({
-      copy: { label: gt("Copy", { $context: "verb" }) },
-      copyAsMarkdown: { label: gt("Copy as Markdown") },
-      copyImageUrl: {
-        label: gt("Copy Image URL"),
-        pluralLabels: { other: gt("Copy {count} Image URLs", { count: "{count}" }) },
-      },
-    }),
-    [gt],
-  );
   const { markdown, fileHrefs } = useMemo(() => {
     if (!fileEmbedLabel) {
       return {
@@ -288,6 +276,22 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown)),
     };
   }, [props.markdown, fileEmbedLabel]);
+  // The native renderer builds a 101-entry plural table for this menu on every mount.
+  // Only image markup can offer Copy Image URL for a selection.
+  const mayContainImages = markdown.includes("![") || markdown.includes("<");
+  const selectionMenuConfig = useMemo<TextSelectionMenuConfig>(
+    () => ({
+      copy: { label: gt("Copy", { $context: "verb" }) },
+      copyAsMarkdown: { label: gt("Copy as Markdown") },
+      copyImageUrl: mayContainImages
+        ? {
+            label: gt("Copy Image URL"),
+            pluralLabels: { other: gt("Copy {count} Image URLs", { count: "{count}" }) },
+          }
+        : { enabled: false },
+    }),
+    [gt, mayContainImages],
+  );
   const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];

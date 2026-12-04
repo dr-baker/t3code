@@ -1,3 +1,4 @@
+import { WorkspaceSkillCatalogSubscription } from "./workspace-skill-catalog";
 import { Platform } from "react-native";
 import { useState } from "react";
 import { useGT } from "gt-react-native";
@@ -35,6 +36,9 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
       : props.textStyle;
   return (
     <>
+      {props.skills && /\p{Sc}/u.test(props.markdown) ? (
+        <WorkspaceSkillCatalogSubscription />
+      ) : null}
       <MobileEnrichedMarkdownText
         {...props}
         textStyle={textStyle}

@@ -6,15 +6,42 @@ import {
 } from "@t3tools/client-runtime/link-request";
 import { createPeerLinkEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useContext, useEffect, useEffectEvent, useMemo } from "react";
+import { useContext, useEffect, useEffectEvent } from "react";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironments } from "./environments";
+import { environmentPresentations } from "./presentation";
 import { relayEnvironmentDiscovery } from "./relay";
 import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
+
+const noLinks: ReadonlyMap<EnvironmentId, string> = new Map();
+const noConnections: ReadonlySet<EnvironmentId> = new Set();
+const noLinkState = { names: noLinks, connected: noConnections, offered: false };
+const noLinkStateAtom = Atom.make(noLinkState);
+const linkedEnvironmentStateAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const own = get(environmentPresentations.presentationAtom(environmentId));
+    if (!offersLinkedEnvironments(own?.serverConfig)) return noLinkState;
+    const response = get(peerLinkEnvironment.names({ environmentId, input: {} }));
+    const links = AsyncResult.getOrElse(response, () => null)?.links ?? [];
+    const environments = [...get(environmentPresentations.presentationsAtom)].map(([id, env]) => ({
+      environmentId: id,
+      label: env.entry.target.label,
+      connected: env.connection.phase === "connected",
+    }));
+    return {
+      names: linkedEnvironmentNames({ links, environments }),
+      connected: new Set(
+        environments.filter((env) => env.connected).map((env) => env.environmentId),
+      ),
+      offered: true,
+    };
+  }),
+);
 
 /**
  * The machines `environmentId` links to, by name, while it offers links, and none otherwise.
@@ -25,19 +52,10 @@ export function useLinkedEnvironments(
   environmentId: EnvironmentId | null,
   wanted: ReadonlyArray<EnvironmentId> = [],
 ): ReadonlyMap<EnvironmentId, string> {
-  const { environments } = useEnvironments();
-  const offered = offersLinkedEnvironments(
-    environments.find((environment) => environment.environmentId === environmentId)?.serverConfig,
+  const { names, offered, connected } = useAtomValue(
+    environmentId === null ? noLinkStateAtom : linkedEnvironmentStateAtom(environmentId),
   );
   const queried = offered ? environmentId : null;
-  const links = useEnvironmentQuery(
-    queried === null ? null : peerLinkEnvironment.names({ environmentId: queried, input: {} }),
-  );
-  const connected = new Set(
-    environments
-      .filter((environment) => environment.connection.phase === "connected")
-      .map((environment) => environment.environmentId),
-  );
   const missing = [...new Set(wanted)].filter((id) => id !== environmentId && !connected.has(id));
   const refreshKey =
     queried === null || missing.length === 0 ? "" : [queried, ...[...missing].sort()].join(" ");
@@ -49,10 +67,7 @@ export function useLinkedEnvironments(
   useEffect(() => {
     if (refreshKey !== "") refreshLacking();
   }, [refreshKey]);
-  return useMemo(
-    () => linkedEnvironmentNames({ links: offered ? (links.data?.links ?? []) : [], environments }),
-    [environments, links.data, offered],
-  );
+  return names;
 }
 
 /**

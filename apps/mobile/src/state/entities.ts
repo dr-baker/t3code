@@ -193,17 +193,23 @@ export function waitForProject(
   });
 }
 
-export function useProjects(): ReadonlyArray<EnvironmentProject> {
-  return useAtomValue(environmentProjects.projectsAtom);
+const emptyProjects = Atom.make<ReadonlyArray<EnvironmentProject>>([]);
+const emptyThreadShells = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([]);
+const emptyServerConfigs = Atom.make<ReadonlyMap<EnvironmentId, ServerConfig>>(new Map());
+
+export function useProjects(enabled = true): ReadonlyArray<EnvironmentProject> {
+  return useAtomValue(enabled ? environmentProjects.projectsAtom : emptyProjects);
 }
 
-export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.threadShellsAtom);
+export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(enabled ? environmentThreadShells.threadShellsAtom : emptyThreadShells);
 }
 
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
-export function useVisibleThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(
+    enabled ? environmentThreadShells.visibleThreadShellsAtom : emptyThreadShells,
+  );
 }
 
 /** Tasks linked environments run for a listed thread, by thread key; lists show them under it. */
@@ -319,12 +325,16 @@ export function useEnvironmentServerConfig(
 
 /** Whether the environment turned its preview tunnel off; false until its config loads. */
 export function useEnvironmentPreviewTunnelOff(environmentId: EnvironmentId | null): boolean {
-  const config = useEnvironmentServerConfig(environmentId);
-  return config !== null && !allowsPreviewTunnel(config);
+  return useAtomValue(
+    environmentId === null
+      ? EMPTY_SERVER_CONFIG_ATOM
+      : serverEnvironment.configValueAtom(environmentId),
+    (config) => config !== null && !allowsPreviewTunnel(config),
+  );
 }
 
-export function useServerConfigs(): ReadonlyMap<EnvironmentId, ServerConfig> {
-  return useAtomValue(environmentServerConfigsAtom);
+export function useServerConfigs(enabled = true): ReadonlyMap<EnvironmentId, ServerConfig> {
+  return useAtomValue(enabled ? environmentServerConfigsAtom : emptyServerConfigs);
 }
 
 const selectReportedModelSelection = (thread: EnvironmentThread | null) =>

@@ -11,8 +11,10 @@ const harness = vi.hoisted(() => ({
   getState: (): unknown => undefined,
   getRoute: (): unknown => undefined,
   inspectorSupported: true,
+  startOpening: vi.fn(),
 }));
 
+vi.mock("../../state/threads", () => ({ startOpeningEnvironmentThread: harness.startOpening }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
   useWorkspacePaneState: () => ({ fileInspector: { supported: harness.inspectorSupported } }),
@@ -147,6 +149,7 @@ it("opens a subagent from the Agents sheet without replacing the parent thread",
 it("opens a completion link in the parent inspector", () => {
   using screen = setup(false);
   screen.openLinked("child");
+  expect(harness.startOpening).toHaveBeenCalledWith(screen.source.environmentId, "child");
   expect(screen.state.routes).toHaveLength(2);
   expect(screen.state.routes.at(-1)).toMatchObject({
     key: screen.parentKey,

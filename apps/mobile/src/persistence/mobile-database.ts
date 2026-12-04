@@ -170,8 +170,35 @@ const makeAvailable = Effect.gen(function* () {
     catch: databaseError("migrate"),
   });
 
+  // SQLite work completes on the JS event loop, behind the new screen's first render.
+  // Index only keys so opening an uncached thread can start its socket request immediately.
+  const threadKeys = new Map<string, Set<string>>();
+  const rememberThread = (environmentId: string, cacheKey: string) => {
+    const keys = threadKeys.get(environmentId);
+    if (keys) keys.add(cacheKey);
+    else threadKeys.set(environmentId, new Set([cacheKey]));
+  };
+  let indexed = false;
+  yield* Effect.tryPromise({
+    try: () =>
+      database.getAllAsync<{ environment_id: string; cache_key: string }>(
+        "SELECT environment_id, cache_key FROM client_cache WHERE kind = 'thread'",
+      ),
+    catch: databaseError("list-cache"),
+  }).pipe(
+    Effect.map((rows) => {
+      for (const row of rows) rememberThread(row.environment_id, row.cache_key);
+      indexed = true;
+    }),
+    Effect.ignore,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
   return MobileDatabase.of({
     loadCache: Effect.fn("MobileDatabase.loadCache")(function* (environmentId, kind, cacheKey) {
+      if (kind === "thread" && indexed && !threadKeys.get(environmentId)?.has(cacheKey)) {
+        return Option.none<string>();
+      }
       const now = yield* Clock.currentTimeMillis;
       const row = yield* Effect.tryPromise({
         try: () =>
@@ -203,6 +230,8 @@ const makeAvailable = Effect.gen(function* () {
       (environmentId, kind, cacheKey, schemaVersion, payload) =>
         Effect.tryPromise({
           try: async () => {
+            // Add before submitting the write. A failed write or later deletion only costs a lookup.
+            if (kind === "thread") rememberThread(environmentId, cacheKey);
             // Bound offline PR caches to 32 MiB and 256 responses per environment; reject huge diffs that would evict everything.
             if (
               kind === "pull-request" &&

@@ -332,6 +332,34 @@ export function buildModelOptions(
   projectId: ProjectId | null,
   includeHidden = false,
 ): ReadonlyArray<ModelOption> {
+  return collectModelOptions(
+    config,
+    fallbackModelSelection,
+    providerInstanceId,
+    projectId,
+    includeHidden,
+  );
+}
+
+export function currentModelOption(
+  config: T3ServerConfig | null | undefined,
+  selection: ModelSelection,
+  projectId: ProjectId | null,
+): ModelOption | null {
+  return (
+    collectModelOptions(config, selection, selection.instanceId, projectId, false, selection)[0] ??
+    null
+  );
+}
+
+function collectModelOptions(
+  config: T3ServerConfig | null | undefined,
+  fallbackModelSelection: ModelSelection | null,
+  providerInstanceId: ModelSelection["instanceId"] | undefined,
+  projectId: ProjectId | null,
+  includeHidden: boolean,
+  selectedOnly?: ModelSelection,
+): ReadonlyArray<ModelOption> {
   const options = new Map<string, ModelOption>();
   const lockedProvider = config?.providers.find(
     (provider) => provider.instanceId === providerInstanceId,
@@ -387,6 +415,7 @@ export function buildModelOptions(
 
   for (const provider of config?.providers ?? []) {
     if (
+      (selectedOnly && provider.instanceId !== selectedOnly.instanceId) ||
       !matchesLockedProvider(provider) ||
       isDriverDisallowed(config, provider.driver) ||
       !isProviderEnabledForProject(config, provider, projectId) ||
@@ -408,12 +437,15 @@ export function buildModelOptions(
       : undefined;
     const preferences = config?.settings?.providerModelPreferences?.[provider.instanceId];
     const hiddenModels = new Set(preferences?.hiddenModels ?? []);
-    const order = new Map((preferences?.modelOrder ?? []).map((slug, index) => [slug, index]));
     const models = provider.models.filter(
-      (model) => includeHidden || model.isCustom || !hiddenModels.has(model.slug),
+      (model) =>
+        (!selectedOnly || model.slug === selectedOnly.model) &&
+        (includeHidden || model.isCustom || !hiddenModels.has(model.slug)),
     );
-    if (order.size > 0)
+    if (models.length > 1 && preferences?.modelOrder?.length) {
+      const order = new Map(preferences.modelOrder.map((slug, index) => [slug, index]));
       models.sort((a, b) => (order.get(a.slug) ?? Infinity) - (order.get(b.slug) ?? Infinity));
+    }
     for (const model of models) {
       const key = `${provider.instanceId}:${model.slug}`;
       const shortName = resolveModelShortName(model, provider.driver);

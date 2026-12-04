@@ -21,11 +21,7 @@ import {
   type NativeStackTypeBag,
 } from "@react-navigation/native-stack";
 import { use, useCallback, useRef, useState, type ComponentProps } from "react";
-import {
-  NativeWorkspaceTabActivityContext,
-  WorkspaceSlotOptionsContext,
-  slotScreenOptions,
-} from "./v5-workspace-context";
+import { NativeWorkspaceTabActivityContext, useSlotScreenOptions } from "./v5-workspace-context";
 import { StyleSheet, View } from "react-native";
 import { Stack } from "react-native-screens";
 import { NativeScrollEdgeEffectsContext } from "./NativeScrollViewMarker";
@@ -55,6 +51,39 @@ export function modalEnvelopeOptions(options: NativeStackNavigationOptions) {
   };
 }
 
+function WorkspaceCard({
+  descriptor,
+  canGoBack,
+  ...screen
+}: Omit<ComponentProps<typeof Stack.Screen>, "children"> & {
+  readonly descriptor: V5StackViewProps["descriptors"][string];
+  readonly canGoBack: boolean;
+}) {
+  const options = useSlotScreenOptions(screen.screenKey, descriptor.options);
+  return (
+    <Stack.Screen
+      {...screen}
+      preventNativeDismiss={screen.preventNativeDismiss || options.gestureEnabled === false}
+    >
+      <NavigationContext value={descriptor.navigation}>
+        <NavigationRouteContext value={descriptor.route}>
+          <V5StackHeader options={options} canGoBack={canGoBack} />
+          <NativeColumnContent
+            backgroundColor={StyleSheet.flatten(options.contentStyle)?.backgroundColor}
+            insetHorizontally={
+              (options as AppNativeStackNavigationOptions).nativeContentInsetHorizontally
+            }
+          >
+            <NativeScrollEdgeEffectsContext value={options.scrollEdgeEffects}>
+              {descriptor.render()}
+            </NativeScrollEdgeEffectsContext>
+          </NativeColumnContent>
+        </NavigationRouteContext>
+      </NavigationContext>
+    </Stack.Screen>
+  );
+}
+
 /** Keep outgoing screens until UIKit completes its pop, as required by v5. */
 export function V5CardStackView(
   props: V5StackViewProps & {
@@ -64,8 +93,6 @@ export function V5CardStackView(
   },
 ) {
   const { preventedRoutes } = usePreventRemoveContext();
-  // Options a screen set inside this workspace tab slot, over its route's.
-  const slot = use(WorkspaceSlotOptionsContext);
   const tabActivity = use(NativeWorkspaceTabActivityContext);
   const isActiveTabSlot = () =>
     tabActivity === null || (tabActivity.isActive() && !tabActivity.headerOnly);
@@ -166,18 +193,21 @@ export function V5CardStackView(
         {screens.routes.map((route, index) => {
           const descriptor = props.descriptors[route.key] ?? screens.descriptors[route.key];
           if (!descriptor) return null;
-          const options = slotScreenOptions(slot, route.key, descriptor.options);
           const attached = props.state.routes.some((current) => current.key === route.key);
           return (
-            <Stack.Screen
+            <WorkspaceCard
+              descriptor={descriptor}
+              canGoBack={
+                attached
+                  ? props.state.routes.findIndex((current) => current.key === route.key) > 0
+                  : index > 0
+              }
               key={route.key}
               screenKey={route.key}
               activityMode={
                 attached || screens.nativeCompletingPops.has(route.key) ? "attached" : "detached"
               }
-              preventNativeDismiss={
-                preventedRoutes[route.key]?.preventRemove || options.gestureEnabled === false
-              }
+              preventNativeDismiss={preventedRoutes[route.key]?.preventRemove === true}
               onDismiss={removeDismissed}
               onNativeDismiss={nativeDismiss}
               onNativeDismissPrevented={() => {
@@ -251,30 +281,7 @@ export function V5CardStackView(
                   data: { closing: true },
                 });
               }}
-            >
-              <NavigationContext value={descriptor.navigation}>
-                <NavigationRouteContext value={descriptor.route}>
-                  <V5StackHeader
-                    options={options}
-                    canGoBack={
-                      attached
-                        ? props.state.routes.findIndex((current) => current.key === route.key) > 0
-                        : index > 0
-                    }
-                  />
-                  <NativeColumnContent
-                    backgroundColor={StyleSheet.flatten(options.contentStyle)?.backgroundColor}
-                    insetHorizontally={
-                      (options as AppNativeStackNavigationOptions).nativeContentInsetHorizontally
-                    }
-                  >
-                    <NativeScrollEdgeEffectsContext value={options.scrollEdgeEffects}>
-                      {descriptor.render()}
-                    </NativeScrollEdgeEffectsContext>
-                  </NativeColumnContent>
-                </NavigationRouteContext>
-              </NavigationContext>
-            </Stack.Screen>
+            />
           );
         })}
       </Stack.Host>
