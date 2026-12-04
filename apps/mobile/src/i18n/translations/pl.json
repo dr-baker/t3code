@@ -5949,5 +5949,7 @@
   "d0b5b25adaf748dd": "Wersje odpowiedzi ({count}): {amount}",
   "7703d0d4b0cf358c": "Dodaj model",
   "7e1ad2feb0a6df84": "Szacunkowy koszt API tej tury z uwzględnieniem pamięci podręcznej i stawek za szybkość.",
-  "f65618f9382655a7": "Przypięte wątki na górze"
+  "f65618f9382655a7": "Przypięte wątki na górze",
+  "5965b96c7e7ec5f9": "Przenieś do projektu…",
+  "936ec45c4d5f5f94": "{count, plural, one {Obserwujesz {count} wątek} few {Obserwujesz {count} wątki} many {Obserwujesz {count} wątków} other {Obserwujesz {count} wątku}}"
 }

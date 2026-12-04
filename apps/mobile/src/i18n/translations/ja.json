@@ -5917,5 +5917,7 @@
   "3bed9d03a24ee950": "Direct: {amount}",
   "d0b5b25adaf748dd": "Rewrites ({count}): {amount}",
   "7703d0d4b0cf358c": "モデルを追加",
-  "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing."
+  "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing.",
+  "5965b96c7e7ec5f9": "プロジェクトに移動…",
+  "936ec45c4d5f5f94": "{count} 件のスレッドを監視中"
 }
