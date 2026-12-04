@@ -5951,5 +5951,18 @@
   "7e1ad2feb0a6df84": "Szacunkowy koszt API tej tury z uwzględnieniem pamięci podręcznej i stawek za szybkość.",
   "f65618f9382655a7": "Przypięte wątki na górze",
   "5965b96c7e7ec5f9": "Przenieś do projektu…",
-  "936ec45c4d5f5f94": "{count, plural, one {Obserwujesz {count} wątek} few {Obserwujesz {count} wątki} many {Obserwujesz {count} wątków} other {Obserwujesz {count} wątku}}"
+  "936ec45c4d5f5f94": "{count, plural, one {Obserwujesz {count} wątek} few {Obserwujesz {count} wątki} many {Obserwujesz {count} wątków} other {Obserwujesz {count} wątku}}",
+  "000646e27e304b8b": "Otwórz czat poboczny",
+  "07b0425f7dfcf908": "Szacowany koszt API {amount}",
+  "0f2626c42af4742d": "Wygenerować nowe wersje?",
+  "39f468548bee7179": "Wersja {number}",
+  "5069db9e2ecaaa7e": "Wygeneruj nowe wersje",
+  "5a3a124ee14e9dfe": "Odpowiedz",
+  "89a493d9a81c816e": "Uruchamianie rady przeredagowania…",
+  "aecfb2d2ad0ef72b": "Nazwa polecenia (opcjonalnie)",
+  "cca581a8b1b62f01": "Ten czat poboczny nie jest już dostępny.",
+  "dad2b61f54759633": "Wygeneruj ponownie",
+  "db4aac84233ac2fc": "W wątku",
+  "ddbbefc44ac3fb9f": "Ładowanie czatu pobocznego…",
+  "f6da6d736a965155": "Bieżąca rada zastąpi te wersje. W wątku ponownie pojawi się oryginalna odpowiedź."
 }

@@ -13506,5 +13506,11 @@
   "03aec8ac4657dc14": "Automatic behavior after inactivity",
   "1845506d112c09da": "Set up council",
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
-  "457336b1f54b1a84": "고정 아이콘을 회색으로 바꾸기까지"
+  "457336b1f54b1a84": "고정 아이콘을 회색으로 바꾸기까지",
+  "5069db9e2ecaaa7e": "다시 쓴 답변 재생성",
+  "83195bd2952b5239": "다시 쓴 답변 재생성",
+  "aa7dfddfad448b61": "다시 쓴 답변을 재생성할까요?",
+  "aecfb2d2ad0ef72b": "프롬프트 이름(선택)",
+  "ec8c51e30c020181": "현재 위원회가 이 답변들을 새로 작성합니다. 스레드에는 원래 답변이 다시 표시됩니다.",
+  "f1b20923096a555b": "재생성"
 }

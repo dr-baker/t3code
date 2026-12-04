@@ -5949,5 +5949,18 @@
   "7703d0d4b0cf358c": "Lägg till modell",
   "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing.",
   "5965b96c7e7ec5f9": "Flytta till projekt…",
-  "936ec45c4d5f5f94": "{count, plural, one {Bevakar {count} tråd} other {Bevakar {count} trådar}}"
+  "936ec45c4d5f5f94": "{count, plural, one {Bevakar {count} tråd} other {Bevakar {count} trådar}}",
+  "000646e27e304b8b": "Öppna sidokonversation",
+  "07b0425f7dfcf908": "Uppskattad API-kostnad {amount}",
+  "0f2626c42af4742d": "Generera omskrivningar igen?",
+  "39f468548bee7179": "Omskrivning {number}",
+  "5069db9e2ecaaa7e": "Generera omskrivningar igen",
+  "5a3a124ee14e9dfe": "Svara",
+  "89a493d9a81c816e": "Startar omskrivningsrådet…",
+  "aecfb2d2ad0ef72b": "Promptnamn (valfritt)",
+  "cca581a8b1b62f01": "Den här sidokonversationen är inte längre tillgänglig.",
+  "dad2b61f54759633": "Generera igen",
+  "db4aac84233ac2fc": "I tråden",
+  "ddbbefc44ac3fb9f": "Läser in sidokonversationen…",
+  "f6da6d736a965155": "Det nuvarande rådet ersätter omskrivningarna. Ursprungssvaret visas igen i tråden."
 }

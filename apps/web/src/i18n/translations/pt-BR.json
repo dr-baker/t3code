@@ -13573,5 +13573,11 @@
   "03aec8ac4657dc14": "Automatic behavior after inactivity",
   "1845506d112c09da": "Set up council",
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
-  "457336b1f54b1a84": "Atenuar ícones fixados após"
+  "457336b1f54b1a84": "Atenuar ícones fixados após",
+  "5069db9e2ecaaa7e": "Gerar reescritas novamente",
+  "83195bd2952b5239": "Gerar reescritas novamente",
+  "aa7dfddfad448b61": "Gerar reescritas novamente?",
+  "aecfb2d2ad0ef72b": "Nome do prompt (opcional)",
+  "ec8c51e30c020181": "O conselho atual substituirá estas reescritas. A resposta original voltará a aparecer na conversa.",
+  "f1b20923096a555b": "Gerar novamente"
 }

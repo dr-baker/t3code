@@ -7420,6 +7420,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly relationship_to_parent: string | null;
           readonly side_chat: number | null;
           readonly compare: number | null;
+          readonly rewrite_run_id: string | null;
           readonly delegated_from_thread_id: string | null;
         }>`
           SELECT
@@ -7428,6 +7429,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             json_extract(payload_json, '$.lineage.relationshipToParent') AS relationship_to_parent,
             json_extract(payload_json, '$.lineage.sideChat') AS side_chat,
             json_extract(payload_json, '$.lineage.compare') AS compare,
+            CASE WHEN json_extract(payload_json, '$.lineage.rewrite') = 1
+              AND json_extract(payload_json, '$.forkedFrom.type') = 'run'
+              AND json_extract(payload_json, '$.forkedFrom.threadId') = ${threadId}
+              THEN json_extract(payload_json, '$.forkedFrom.runId')
+            END AS rewrite_run_id,
             json_extract(payload_json, '$.delegatedFrom.threadId') AS delegated_from_thread_id
           FROM orchestration_v2_projection_threads
           WHERE deleted_at IS NULL
@@ -7491,6 +7497,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               rewriteCandidateThreadId: candidate.threadId,
             });
           }
+        }
+        const rootRunIds = new Set(rootRecords.runs.map((run) => run.id));
+        for (const row of familyRows) {
+          if (row.parent_thread_id !== threadId || row.rewrite_run_id === null) continue;
+          const ownerRunId = RunId.make(row.rewrite_run_id);
+          if (!rootRunIds.has(ownerRunId)) continue;
+          const candidateThreadId = ThreadId.make(row.thread_id);
+          enqueue({
+            threadId: candidateThreadId,
+            category: "rewrite",
+            ownerRunId,
+            rewriteCandidateThreadId: candidateThreadId,
+          });
         }
         // Next, direct subagents recorded on the target thread (carrying their spawning runId).
         for (const subagent of rootRecords.subagents) {

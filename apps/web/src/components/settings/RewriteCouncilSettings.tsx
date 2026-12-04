@@ -2,6 +2,7 @@ import {
   DEFAULT_REWRITE_PROMPT,
   DEFAULT_REWRITE_PROMPT_SETTINGS,
   REWRITE_PROMPT_MAX_LENGTH,
+  REWRITE_PROMPT_NAME_MAX_LENGTH,
   isManagedSettingPath,
   readCustomRewritePrompt,
   resolveRewritePrompt,
@@ -28,6 +29,7 @@ import {
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
@@ -46,6 +48,7 @@ type RewritePromptControl = {
   prompt: RewritePromptSettings;
   fallback: string;
   loadLabel: string;
+  supportsPromptNames: boolean;
   disabled: boolean;
   onSave: (prompt: RewritePromptSettings, onFailed?: () => void) => void;
 };
@@ -67,6 +70,7 @@ export function RewriteCouncilSettings({
   const disabled = multipleEnvironments || !canWrite;
   const config = environment?.serverConfig;
   const supportsPrompts = config?.environment.capabilities.rewritePrompts === true;
+  const supportsPromptNames = config?.environment.capabilities.rewritePromptNames === true;
   const supportsSeatIds = config?.environment.capabilities.rewriteCouncilSeatIds === true;
   const promptDisabled =
     disabled || isManagedSettingPath(config?.managedPolicy ?? undefined, "rewritePrompt");
@@ -82,7 +86,9 @@ export function RewriteCouncilSettings({
   );
   const councilPrompt = resolveRewritePrompt(rewritePrompt);
   const usesSharedCustom = readCustomRewritePrompt(rewritePrompt) !== undefined;
-  const inheritedLabel = usesSharedCustom ? gt("Shared prompt") : gt("Built-in prompt");
+  const inheritedLabel = usesSharedCustom
+    ? (rewritePrompt.name ?? gt("Shared prompt"))
+    : gt("Built-in prompt");
   const loadBuiltIn = gt("Load built-in text");
   const loadInherited = usesSharedCustom ? gt("Load shared text") : loadBuiltIn;
   const defaultSelection = resolveDefaultProviderModelSelection(
@@ -98,6 +104,7 @@ export function RewriteCouncilSettings({
     prompt: rewritePrompt,
     fallback: DEFAULT_REWRITE_PROMPT,
     loadLabel: loadBuiltIn,
+    supportsPromptNames,
     disabled: promptDisabled,
     onSave: (rewritePrompt, onFailed) =>
       update({ rewritePrompt }, onFailed ? { onFailed } : undefined),
@@ -215,6 +222,7 @@ export function RewriteCouncilSettings({
                         fallback={councilPrompt}
                         inheritedLabel={inheritedLabel}
                         loadLabel={loadInherited}
+                        supportsPromptNames={supportsPromptNames}
                         disabled={councilDisabled}
                         onSave={(prompt, onFailed) => replace(index, { ...seat, prompt }, onFailed)}
                       />
@@ -291,6 +299,7 @@ function SharedRewritePromptEditor({
 }: RewritePromptControl & { label: string }) {
   const gt = useGT();
   const [draft, setDraft] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   return (
     <SettingsRow
       serverScoped
@@ -302,14 +311,23 @@ function SharedRewritePromptEditor({
           label={label}
           defaultLabel={gt("Built-in")}
           draft={draft}
-          setDraft={setDraft}
+          setDraft={(value) => {
+            setNameDraft(null);
+            setDraft(value);
+          }}
           {...control}
         />
       }
     >
       {control.prompt.mode === "custom" ? (
         <div className="mt-3 max-w-2xl pb-3.5">
-          <RewritePromptEditor {...control} draft={draft} setDraft={setDraft} />
+          <RewritePromptEditor
+            {...control}
+            draft={draft}
+            setDraft={setDraft}
+            nameDraft={nameDraft}
+            setNameDraft={setNameDraft}
+          />
         </div>
       ) : null}
     </SettingsRow>
@@ -320,18 +338,24 @@ function RewritePromptEditor({
   prompt,
   fallback,
   loadLabel,
+  supportsPromptNames,
   disabled,
   onSave,
   draft,
   setDraft,
+  nameDraft,
+  setNameDraft,
 }: RewritePromptControl & {
   draft: string | null;
   setDraft: Dispatch<SetStateAction<string | null>>;
+  nameDraft: string | null;
+  setNameDraft: Dispatch<SetStateAction<string | null>>;
 }) {
   const gt = useGT();
   const value = prompt.customInstructions;
   const text = (draft ?? value).trim();
-  const dirty = text !== value.trim();
+  const name = (nameDraft ?? prompt.name ?? "").trim();
+  const dirty = text !== value.trim() || name !== (prompt.name ?? "");
   const canSave = !disabled && text.length > 0 && dirty;
   return (
     <form
@@ -340,11 +364,30 @@ function RewritePromptEditor({
         event.preventDefault();
         if (!canSave) return;
         setDraft(null);
-        onSave({ mode: "custom", customInstructions: text }, () =>
-          setDraft((current) => current ?? text),
+        setNameDraft(null);
+        onSave(
+          {
+            mode: "custom",
+            customInstructions: text,
+            ...(supportsPromptNames ? { name: name || null } : {}),
+          },
+          () => {
+            setDraft((current) => current ?? text);
+            setNameDraft((current) => current ?? name);
+          },
         );
       }}
     >
+      {supportsPromptNames ? (
+        <Input
+          aria-label={gt("Prompt name (optional)")}
+          maxLength={REWRITE_PROMPT_NAME_MAX_LENGTH}
+          value={nameDraft ?? prompt.name ?? ""}
+          placeholder={gt("Prompt name (optional)")}
+          readOnly={disabled}
+          onChange={(event) => setNameDraft(event.target.value)}
+        />
+      ) : null}
       <Textarea
         aria-label={gt("Custom rewrite prompt")}
         rows={5}
@@ -387,11 +430,17 @@ function CouncilEntryPrompt({
   const { prompt, fallback } = control;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const custom = prompt.mode === "custom";
   const source =
-    readCustomRewritePrompt(prompt) === undefined ? inheritedLabel : gt("Custom prompt");
+    readCustomRewritePrompt(prompt) === undefined
+      ? inheritedLabel
+      : (prompt.name ?? gt("Custom prompt"));
   const unsaved =
-    !open && custom && draft !== null && draft.trim() !== prompt.customInstructions.trim()
+    !open &&
+    custom &&
+    ((draft ?? prompt.customInstructions).trim() !== prompt.customInstructions.trim() ||
+      (nameDraft ?? prompt.name ?? "").trim() !== (prompt.name ?? ""))
       ? gt("Unsaved")
       : null;
   return (
@@ -420,13 +469,22 @@ function CouncilEntryPrompt({
                 label={gt("Prompt source")}
                 defaultLabel={inheritedLabel}
                 draft={draft}
-                setDraft={setDraft}
+                setDraft={(value) => {
+                  setNameDraft(null);
+                  setDraft(value);
+                }}
                 {...control}
               />
             </div>
           </div>
           {custom ? (
-            <RewritePromptEditor {...control} draft={draft} setDraft={setDraft} />
+            <RewritePromptEditor
+              {...control}
+              draft={draft}
+              setDraft={setDraft}
+              nameDraft={nameDraft}
+              setNameDraft={setNameDraft}
+            />
           ) : (
             <Textarea aria-label={inheritedLabel} rows={3} value={fallback} readOnly />
           )}

@@ -10,7 +10,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import { MobileRewriteButton, MobileRewrites } from "./MobileRewrites";
+import { MobileRewriteButton, MobileRewriteReaderHost, MobileRewrites } from "./MobileRewrites";
 import { TurnCostButton } from "./TurnCostButton";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -4902,7 +4902,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     );
   }
 
-  return (
+  const renderedFeed = (
     <PresentationSource identifier={fileShareSourceIdentifier} style={{ flex: 1 }}>
       <View className="flex-1" onLayout={handleViewportLayout}>
         {/* In a split, rows only re-wrap in the render that hands the list its new width. A native
@@ -5067,6 +5067,15 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         <FilePreviewModal source={expandedFile} onRequestClose={closeFilePreview} />
       </View>
     </PresentationSource>
+  );
+  return (
+    <MobileRewriteReaderHost
+      key={feedThreadKey}
+      threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+      runs={rewritableRuns}
+    >
+      {renderedFeed}
+    </MobileRewriteReaderHost>
   );
 });
 

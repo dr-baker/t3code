@@ -156,6 +156,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "thread.active.reorder":
     case "thread.tag.set":
     case "thread.rewrites.start":
+    case "thread.rewrites.regenerate":
     case "thread.rewrites.select":
     case "thread.tool-overrides.set":
     case "thread.compare.pick-winner":

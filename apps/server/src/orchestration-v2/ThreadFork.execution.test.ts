@@ -1107,12 +1107,20 @@ it.effect("a rewrite council starts atomically and brings only the chosen run ba
     const secondModel = { ...second.modelSelection, options: [{ id: "effort", value: "high" }] };
     const thirdModel = { ...firstModel, model: "attachment-model" };
     yield* settings.updateSettings({
-      rewritePrompt: { mode: "custom", customInstructions: "Shared rewrite prompt" },
+      rewritePrompt: {
+        mode: "custom",
+        name: "Release notes",
+        customInstructions: "Shared rewrite prompt",
+      },
       rewriteCouncil: [
         firstModel,
         {
           ...secondModel,
-          prompt: { mode: "custom", customInstructions: "  Seat rewrite prompt  " },
+          prompt: {
+            mode: "custom",
+            name: "Decision brief",
+            customInstructions: "  Seat rewrite prompt  ",
+          },
         },
         { ...thirdModel, prompt: { mode: "custom", customInstructions: "   " } },
       ],
@@ -1184,6 +1192,31 @@ it.effect("a rewrite council starts atomically and brings only the chosen run ba
       group.candidates.map((c) => c.modelSelection),
       [firstModel, secondModel, thirdModel],
     );
+    assert.deepEqual(
+      group.candidates.map((candidate) => candidate.prompt),
+      [
+        { source: "council", name: "Release notes" },
+        { source: "custom", name: "Decision brief" },
+        { source: "council", name: "Release notes" },
+      ],
+    );
+    yield* settings.updateSettings({
+      rewritePrompt: { mode: "custom", name: null, customInstructions: "Shared rewrite prompt" },
+    });
+    assert.isNull((yield* settings.getSettings).rewritePrompt.name);
+    assert.deepEqual((yield* readRun).rewrites, group);
+
+    const regenerate = (id: string, expectedSelectedThreadId: ThreadId | null) =>
+      orchestrator.dispatch({
+        ...base,
+        type: "thread.rewrites.regenerate",
+        commandId: CommandId.make(id),
+        expectedCandidateThreadId: group.candidates[0]!.threadId,
+        expectedSelectedThreadId,
+      });
+    const running = yield* regenerate("regenerate-while-running", null).pipe(Effect.flip);
+    assert.include(String(running.cause), "Finish or stop the current rewrites");
+    assert.deepEqual((yield* readRun).rewrites, group);
     const winningStart =
       group.candidates[0]?.threadId === "rewrite-generate-1" ? "generate" : "concurrent-start";
     const losingStart = winningStart === "generate" ? "concurrent-start" : "generate";
@@ -1399,7 +1432,55 @@ it.effect("a rewrite council starts atomically and brings only the chosen run ba
       threadId: artifactSeat.threadId,
     });
     assert.isNull((yield* readRun).rewrites?.selectedThreadId);
+    yield* askSideChat(threadId, "consume-separate-bring-back", firstModel);
+    yield* worker.drain();
+    const unrelatedFollowUp = (yield* readParent()).runs.find(
+      (run) => run.userMessageId === "consume-separate-bring-back",
+    )!;
+    yield* finishParentRun(unrelatedFollowUp);
+    yield* select("choose-before-regeneration", attachmentSeat.threadId);
+    yield* settings.updateSettings({ rewriteCouncil: [] });
+    const badCouncil = yield* regenerate(
+      "regenerate-without-settings",
+      attachmentSeat.threadId,
+    ).pipe(Effect.flip);
+    assert.include(String(badCouncil.cause), "Choose your rewrite council");
+    assert.equal((yield* readRun).rewrites?.selectedThreadId, attachmentSeat.threadId);
+    assert.isTrue(
+      (yield* readParent()).contextTransfers.some(
+        (transfer) =>
+          transfer.sourceThreadId === attachmentSeat.threadId && transfer.status === "pending",
+      ),
+    );
+
+    yield* settings.updateSettings({
+      rewritePrompt: { mode: "default", customInstructions: "" },
+      rewriteCouncil: [firstModel],
+    });
+    const staleSelection = yield* regenerate("regenerate-stale-selection", null).pipe(Effect.flip);
+    assert.include(String(staleSelection.cause), "current rewrites changed");
+    const regenerated = yield* Effect.all(
+      [
+        Effect.result(regenerate("regenerate-one", attachmentSeat.threadId)),
+        Effect.result(regenerate("regenerate-two", attachmentSeat.threadId)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.equal(regenerated.filter((result) => result._tag === "Success").length, 1);
+    const current = (yield* readRun).rewrites!;
+    assert.isNull(current.selectedThreadId);
+    assert.lengthOf(current.candidates, 1);
+    assert.deepEqual(current.candidates[0]?.prompt, { source: "default" });
+    assert.notEqual(current.candidates[0]?.threadId, textSeat.threadId);
+    assert.isNotNull(yield* orchestrator.getThreadShell(attachmentSeat.threadId));
+    yield* select("choose-discarded-rewrite", attachmentSeat.threadId).pipe(Effect.flip);
     const transfersAfterDeletion = (yield* readParent()).contextTransfers;
+    assert.isTrue(
+      transfersAfterDeletion.some(
+        (transfer) =>
+          transfer.sourceThreadId === attachmentSeat.threadId && transfer.status === "superseded",
+      ),
+    );
     assert.isTrue(
       transfersAfterDeletion.some(
         (t) =>
@@ -1415,7 +1496,7 @@ it.effect("a rewrite council starts atomically and brings only the chosen run ba
           t.type === "merge_back" &&
           t.sourceThreadId === artifactSeat.threadId &&
           t.sourcePoint.runId === laterChildRun &&
-          t.status === "pending",
+          t.status === "consumed",
       ),
     );
   }).pipe(Effect.provide(layer));

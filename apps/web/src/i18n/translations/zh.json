@@ -13588,5 +13588,11 @@
   "03aec8ac4657dc14": "Automatic behavior after inactivity",
   "1845506d112c09da": "Set up council",
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
-  "457336b1f54b1a84": "置顶图标变灰等待天数"
+  "457336b1f54b1a84": "置顶图标变灰等待天数",
+  "5069db9e2ecaaa7e": "重新生成改写",
+  "83195bd2952b5239": "重新生成改写",
+  "aa7dfddfad448b61": "重新生成改写？",
+  "aecfb2d2ad0ef72b": "提示词名称（可选）",
+  "ec8c51e30c020181": "当前委员会将替换这些改写。对话中会重新显示原始回答。",
+  "f1b20923096a555b": "重新生成"
 }

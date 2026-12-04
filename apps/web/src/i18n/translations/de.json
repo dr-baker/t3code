@@ -13572,5 +13572,11 @@
   "03aec8ac4657dc14": "Automatic behavior after inactivity",
   "1845506d112c09da": "Set up council",
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
-  "457336b1f54b1a84": "Angeheftete Symbole ausgrauen nach"
+  "457336b1f54b1a84": "Angeheftete Symbole ausgrauen nach",
+  "5069db9e2ecaaa7e": "Neufassungen erneut erstellen",
+  "83195bd2952b5239": "Neufassungen erneut erstellen",
+  "aa7dfddfad448b61": "Neufassungen erneut erstellen?",
+  "aecfb2d2ad0ef72b": "Prompt-Name (optional)",
+  "ec8c51e30c020181": "Der aktuelle Rat ersetzt diese Neufassungen. Im Thread erscheint wieder die ursprüngliche Antwort.",
+  "f1b20923096a555b": "Erneut erstellen"
 }

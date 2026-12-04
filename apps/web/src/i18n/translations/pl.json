@@ -13581,5 +13581,11 @@
   "03aec8ac4657dc14": "Automatyczne działanie po okresie bezczynności",
   "1845506d112c09da": "Skonfiguruj zespół",
   "38efff97ecb23cb7": "Zakończ wątki po scaleniu ich pull requestów. Zamknięte pull requesty również automatycznie kończą wątki.",
-  "457336b1f54b1a84": "Wygaszaj przypięte ikony po"
+  "457336b1f54b1a84": "Wygaszaj przypięte ikony po",
+  "5069db9e2ecaaa7e": "Wygeneruj nowe wersje",
+  "83195bd2952b5239": "Wygeneruj nowe wersje",
+  "aa7dfddfad448b61": "Wygenerować nowe wersje?",
+  "aecfb2d2ad0ef72b": "Nazwa polecenia (opcjonalnie)",
+  "ec8c51e30c020181": "Bieżąca rada zastąpi te wersje. W wątku ponownie pojawi się oryginalna odpowiedź.",
+  "f1b20923096a555b": "Wygeneruj ponownie"
 }

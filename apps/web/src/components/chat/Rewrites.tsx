@@ -399,7 +399,16 @@ export function useRewriteCommand(answer: AnswerRef, hasCouncil: boolean) {
     reportFailure: false,
   });
   const [request, setRequest] = useAtom(requestAtom(answer));
-  const submit = async (candidateThreadId?: ThreadId | null) => {
+  const submitAction = async (
+    action:
+      | { type: "thread.rewrites.start" }
+      | { type: "thread.rewrites.select"; candidateThreadId: ThreadId | null }
+      | {
+          type: "thread.rewrites.regenerate";
+          expectedCandidateThreadId: ThreadId;
+          expectedSelectedThreadId: ThreadId | null;
+        },
+  ) => {
     if (!canOperate || request.status === "pending") return;
     setRequest({ status: "pending" });
     const command = {
@@ -411,10 +420,7 @@ export function useRewriteCommand(answer: AnswerRef, hasCouncil: boolean) {
     } as const;
     const result = await dispatch({
       environmentId: threadRef.environmentId,
-      input:
-        candidateThreadId === undefined
-          ? { ...command, type: "thread.rewrites.start" }
-          : { ...command, type: "thread.rewrites.select", candidateThreadId },
+      input: { ...command, ...action },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const cause = squashAtomCommandFailure(result);
@@ -426,7 +432,22 @@ export function useRewriteCommand(answer: AnswerRef, hasCouncil: boolean) {
       setRequest({ status: "idle" });
     }
   };
-  return { canOperate, request, submit };
+  const submit = (candidateThreadId?: ThreadId | null) =>
+    submitAction(
+      candidateThreadId === undefined
+        ? { type: "thread.rewrites.start" }
+        : { type: "thread.rewrites.select", candidateThreadId },
+    );
+  const regenerate = (
+    expectedCandidateThreadId: ThreadId,
+    expectedSelectedThreadId: ThreadId | null,
+  ) =>
+    submitAction({
+      type: "thread.rewrites.regenerate",
+      expectedCandidateThreadId,
+      expectedSelectedThreadId,
+    });
+  return { canOperate, request, submit, regenerate };
 }
 
 export function RewriteButton({

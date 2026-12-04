@@ -5949,5 +5949,18 @@
   "7703d0d4b0cf358c": "Modell hinzufügen",
   "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing.",
   "5965b96c7e7ec5f9": "In Projekt verschieben…",
-  "936ec45c4d5f5f94": "{count, plural, one {{count} Thread wird beobachtet} other {{count} Threads werden beobachtet}}"
+  "936ec45c4d5f5f94": "{count, plural, one {{count} Thread wird beobachtet} other {{count} Threads werden beobachtet}}",
+  "000646e27e304b8b": "Nebenchat öffnen",
+  "07b0425f7dfcf908": "Geschätzte API-Kosten {amount}",
+  "0f2626c42af4742d": "Neufassungen erneut erstellen?",
+  "39f468548bee7179": "Neufassung {number}",
+  "5069db9e2ecaaa7e": "Neufassungen erneut erstellen",
+  "5a3a124ee14e9dfe": "Antworten",
+  "89a493d9a81c816e": "Neufassungsrat wird gestartet…",
+  "aecfb2d2ad0ef72b": "Prompt-Name (optional)",
+  "cca581a8b1b62f01": "Dieser Nebenchat ist nicht mehr verfügbar.",
+  "dad2b61f54759633": "Erneut erstellen",
+  "db4aac84233ac2fc": "Im Thread",
+  "ddbbefc44ac3fb9f": "Nebenchats werden geladen…",
+  "f6da6d736a965155": "Der aktuelle Rat ersetzt diese Neufassungen. Im Thread erscheint wieder die ursprüngliche Antwort."
 }

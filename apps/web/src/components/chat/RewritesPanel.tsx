@@ -23,6 +23,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   PenLineIcon,
+  RotateCwIcon,
   SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
@@ -36,7 +37,18 @@ import {
   useThreadHistory,
 } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
+import { environmentThreadShells } from "../../state/threads";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
@@ -112,6 +124,15 @@ function RewriteCard({
       projection.nodes.some((node) => node.id === request.nodeId && node.runId === candidate.runId),
   );
   const display = resolveRewriteModelDisplay(candidate.modelSelection, providers);
+  const promptName =
+    (candidate.prompt && "name" in candidate.prompt ? candidate.prompt.name : undefined) ??
+    (candidate.prompt?.source === "default"
+      ? gt("Built-in prompt")
+      : candidate.prompt?.source === "council"
+        ? gt("Shared prompt")
+        : candidate.prompt?.source === "custom"
+          ? gt("Custom prompt")
+          : undefined);
   const openSideChat = () =>
     useRightPanelStore.getState().openThread(parentRef, candidate.threadId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- links in candidate output open in the parent chat's panel
@@ -136,7 +157,7 @@ function RewriteCard({
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1.5">
               <h3 className="truncate text-sm font-medium leading-tight text-foreground">
-                {display.modelLabel}
+                {promptName ?? display.modelLabel}
               </h3>
               {!shell && hasSnapshot ? (
                 <Badge size="sm" variant="secondary" role="status">
@@ -165,9 +186,9 @@ function RewriteCard({
               ) : null}
             </div>
             <p className="truncate text-2xs leading-snug text-muted-foreground tabular-nums">
-              {candidateCostLabel
-                ? `${display.subtitle} · ${candidateCostLabel}`
-                : display.subtitle}
+              {[promptName ? display.modelLabel : null, display.subtitle, candidateCostLabel]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
         </div>
@@ -249,8 +270,18 @@ export function RewritesPanel({ threadRef, runId }: AnswerRef) {
   const source = projection?.runs.find((run) => run.id === runId);
   const group = source?.rewrites;
   const history = useThreadHistory(threadRef);
-  const { canOperate, request, submit } = useRewriteCommand({ threadRef, runId }, !!group);
+  const { canOperate, request, submit, regenerate } = useRewriteCommand(
+    { threadRef, runId },
+    !!group,
+  );
   const [showOriginal, setShowOriginal] = useState(false);
+  const [confirmRegeneration, setConfirmRegeneration] = useState<{
+    candidateThreadId: ThreadId;
+    selectedThreadId: ThreadId | null;
+  } | null>(null);
+  const candidatesPending = useAtomValue(
+    environmentThreadShells.rewriteCandidatesPendingAtom(threadRef.environmentId, group),
+  );
   const pending = request.status === "pending";
   const error = request.status === "failed" && (
     <p
@@ -337,6 +368,7 @@ export function RewritesPanel({ threadRef, runId }: AnswerRef) {
       </Empty>
     );
   const sourceDisplay = resolveRewriteModelDisplay(source.modelSelection, config.providers);
+  const firstCandidate = group.candidates[0];
   return (
     <div data-rewrites-panel={runId} className="@container flex h-full min-h-0 flex-col">
       <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-1.5 border-b border-border/80 px-3 py-1">
@@ -380,6 +412,33 @@ export function RewritesPanel({ threadRef, runId }: AnswerRef) {
             <T>Original in thread</T>
           </span>
         )}
+        {config.environment.capabilities.rewriteRegeneration && firstCandidate ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt("Regenerate rewrites")}
+                  disabled={
+                    !canOperate || pending || candidatesPending || !settings?.rewriteCouncil.length
+                  }
+                  onClick={() =>
+                    setConfirmRegeneration({
+                      candidateThreadId: firstCandidate.threadId,
+                      selectedThreadId: group.selectedThreadId,
+                    })
+                  }
+                />
+              }
+            >
+              <RotateCwIcon className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">
+              <T>Regenerate rewrites</T>
+            </TooltipPopup>
+          </Tooltip>
+        ) : null}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -404,6 +463,43 @@ export function RewritesPanel({ threadRef, runId }: AnswerRef) {
           </TooltipPopup>
         </Tooltip>
       </div>
+      <AlertDialog
+        open={confirmRegeneration !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRegeneration(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>Regenerate rewrites?</T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                The current council will replace these rewrites. The original answer will be shown
+                in the thread.
+              </T>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <AlertDialogAction
+              onClick={() => {
+                if (!confirmRegeneration) return;
+                setConfirmRegeneration(null);
+                void regenerate(
+                  confirmRegeneration.candidateThreadId,
+                  confirmRegeneration.selectedThreadId,
+                );
+              }}
+            >
+              <T>Regenerate</T>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
       {error}
       {showOriginal && (
         <div className="shrink-0 border-b border-border/70 bg-muted/25 dark:bg-white/[0.02]">

@@ -14,6 +14,7 @@ import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   OrchestrationV2ThreadShell,
+  rewriteCandidateHasPendingWork,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -743,6 +744,22 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-quiet-thread-shell:${key}`));
   });
 
+  const rewriteCandidateKeys = (
+    environmentId: EnvironmentId,
+    rewrites: OrchestrationV2Run["rewrites"],
+  ) =>
+    JSON.stringify(
+      rewrites?.candidates.map(({ threadId }) => threadKey({ environmentId, threadId })) ?? [],
+    );
+  const rewriteCandidatesPendingAtomFamily = Atom.family((keys: string) => {
+    const candidates = decodeThreadKeys(keys).map(quietThreadShellAtomFamily);
+    return Atom.make((get) =>
+      candidates.some((candidate) =>
+        rewriteCandidateHasPendingWork(get(candidate)?.source ?? null),
+      ),
+    );
+  });
+
   const hasChildThreadInputsAtom = Atom.make((get) => {
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       if (get(environmentThreadsAtom(environmentId)).some(asksParent)) return true;
@@ -1114,6 +1131,14 @@ export function createEnvironmentThreadShellAtoms(input: {
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),
     quietThreadShellAtom: (ref: ScopedThreadRef) => quietThreadShellAtomFamily(threadKey(ref)),
     childThreadInputsAtom: (ref: ScopedThreadRef) => childThreadInputsAtomFamily(threadKey(ref)),
+    rewriteCandidatesPendingAtom: (
+      environmentId: EnvironmentId,
+      rewrites: OrchestrationV2Run["rewrites"],
+    ) => rewriteCandidatesPendingAtomFamily(rewriteCandidateKeys(environmentId, rewrites)),
+    rewriteCandidateIdsAtom: (
+      environmentId: EnvironmentId,
+      rewrites: OrchestrationV2Run["rewrites"],
+    ) => availableRewriteCandidatesAtomFamily(rewriteCandidateKeys(environmentId, rewrites)),
     availableRewriteCandidatesAtom: (
       environmentId: EnvironmentId,
       runs: ReadonlyArray<Pick<OrchestrationV2Run, "rewrites">>,

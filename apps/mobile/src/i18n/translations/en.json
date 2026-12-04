@@ -5951,5 +5951,18 @@
   "7703d0d4b0cf358c": "Add model",
   "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing.",
   "5965b96c7e7ec5f9": "Move to project…",
-  "936ec45c4d5f5f94": "{count, plural, one {Watching {count} thread} other {Watching {count} threads}}"
+  "936ec45c4d5f5f94": "{count, plural, one {Watching {count} thread} other {Watching {count} threads}}",
+  "000646e27e304b8b": "Open side chat",
+  "07b0425f7dfcf908": "Estimated API cost {amount}",
+  "0f2626c42af4742d": "Regenerate rewrites?",
+  "39f468548bee7179": "Rewrite {number}",
+  "5069db9e2ecaaa7e": "Regenerate rewrites",
+  "5a3a124ee14e9dfe": "Respond",
+  "89a493d9a81c816e": "Starting rewrite council…",
+  "aecfb2d2ad0ef72b": "Prompt name (optional)",
+  "cca581a8b1b62f01": "This side chat is no longer available.",
+  "dad2b61f54759633": "Regenerate",
+  "db4aac84233ac2fc": "In thread",
+  "ddbbefc44ac3fb9f": "Loading side chat…",
+  "f6da6d736a965155": "The current council will replace these rewrites. The original answer will be shown in the thread."
 }

@@ -5,9 +5,15 @@ import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const REWRITE_PROMPT_MAX_LENGTH = 10_000;
+export const REWRITE_PROMPT_NAME_MAX_LENGTH = 80;
+
+export const RewritePromptName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(REWRITE_PROMPT_NAME_MAX_LENGTH),
+);
 
 export const RewritePromptSettings = Schema.Struct({
   mode: Schema.Literals(["default", "custom"]),
+  name: Schema.optionalKey(Schema.NullOr(RewritePromptName)),
   customInstructions: Schema.String.check(Schema.isMaxLength(REWRITE_PROMPT_MAX_LENGTH)),
 });
 export type RewritePromptSettings = typeof RewritePromptSettings.Type;
@@ -37,6 +43,7 @@ export function selectRewritePromptMode(
   fallback: string,
 ): RewritePromptSettings {
   return {
+    ...settings,
     mode,
     customInstructions:
       mode === "custom" && !settings.customInstructions.trim()
