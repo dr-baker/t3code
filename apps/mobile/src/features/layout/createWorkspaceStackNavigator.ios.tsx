@@ -77,8 +77,7 @@ import {
   NativeWorkspaceInspectorContext,
   NativeWorkspaceModeContext,
   NativeWorkspaceTabActivityContext,
-  WorkspaceSlotOptionsContext,
-  slotScreenOptions,
+  useSlotScreenOptions,
 } from "../../native/v5-workspace-context";
 
 type ViewProps = ComponentProps<typeof NativeStackView>;
@@ -124,11 +123,7 @@ function ColumnScreen(props: {
   // A collapsed split shows the primary column as the page itself, not as a sidebar.
   const sidebar = props.primary === true && layout.usesSplitView;
   // Options a screen set inside this workspace tab slot, over its route's.
-  const options = slotScreenOptions(
-    use(WorkspaceSlotOptionsContext),
-    descriptor.route.key,
-    descriptor.options,
-  );
+  const options = useSlotScreenOptions(descriptor.route.key, descriptor.options);
   const [presented, setPresented] = useState(false);
   const primaryColumn = props.primary
     ? {

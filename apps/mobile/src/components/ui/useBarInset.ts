@@ -12,30 +12,21 @@ import { IOS_NAV_BAR_HEIGHT } from "../../lib/layoutMetrics";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useToolbarLayout } from "./useToolbarLayout";
 
-/**
- * How far below the screen's top edge its AppBar ends: where content that scrolls under a
- * translucent bar starts, and where an overlay pinned under the bar goes. Measured by the native
- * column or stack on iOS; Android draws the bar in-tree from the toolbar geometry.
- */
-export function useBarInset(): number {
+function useNativeBarInset(): number {
   const headerHeight = use(HeaderHeightContext);
   const columnMetrics = useNativeColumnLayoutMetrics();
   const insets = useSafeAreaInsets();
-  const toolbar = useToolbarLayout();
-  if (Platform.OS === "android") {
-    return toolbar.paddingTop + toolbar.height + toolbar.paddingBottom;
-  }
   return headerHeight ?? columnMetrics?.safeArea.top ?? insets.top + IOS_NAV_BAR_HEIGHT;
 }
 
-/**
- * How far the bar covers the top of the body below it: the bar inset where the body runs under
- * the iOS bar, 0 on Android, where the bar sits above the body in flow.
- */
-export function useBarOverlap(): number {
-  const barInset = useBarInset();
-  return Platform.OS === "android" ? 0 : barInset;
+function useToolbarInset(): number {
+  const toolbar = useToolbarLayout();
+  return toolbar.paddingTop + toolbar.height + toolbar.paddingBottom;
 }
+
+/** UIKit lays content beneath its translucent bar; Android lays its toolbar above the body. */
+export const useBarInset = Platform.OS === "android" ? useToolbarInset : useNativeBarInset;
+export const useBarOverlap = Platform.OS === "android" ? () => 0 : useNativeBarInset;
 
 /**
  * The content's top safe area under the AppBar: the height of the iOS bar its column lays content

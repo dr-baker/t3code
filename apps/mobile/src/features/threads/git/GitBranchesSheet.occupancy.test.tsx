@@ -42,7 +42,7 @@ vi.mock("../../../state/use-thread-selection", () => ({
   }),
 }));
 vi.mock("../../../state/use-thread-detail", () => ({
-  useSelectedThreadWorktreePath: () => checkout.worktreePath,
+  useThreadWorktreePath: () => checkout.worktreePath,
 }));
 vi.mock("../../../state/use-selected-thread-git-state", () => ({
   useSelectedThreadGitState: () => ({

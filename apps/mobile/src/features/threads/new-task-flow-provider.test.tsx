@@ -75,7 +75,6 @@ vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => mocks.ope
 vi.mock("../triage/usePrepareTriage", () => ({ usePrepareTriage: () => mocks.prepareTriage }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
   useSavedRemoteConnections: () => ({ savedConnectionsById: {} }),
-  useRemoteConnectionStatus: () => ({ connectedEnvironments: [] }),
   setPendingConnectionError: vi.fn(),
 }));
 vi.mock("../../state/use-model-option-memory", () => ({
@@ -136,7 +135,7 @@ function setup() {
   const registry = AtomRegistry.make();
   mocks.registry.mockReturnValue(registry);
   const projects = [project("one", "a"), project("one", "b"), project("two", "b")];
-  mocks.projects.mockReturnValue(projects);
+  mocks.projects.mockImplementation((enabled: boolean) => (enabled ? projects : []));
   mocks.presentation.mockReturnValue({
     isReady: true,
     presentation: { connection: { phase: "connected", error: null } },
@@ -250,11 +249,11 @@ function setup() {
     get current() {
       return current;
     },
-    async render(active: boolean, pickOnMount?: EnvironmentProject) {
+    async render(active: boolean, pickOnMount?: EnvironmentProject, hasFlowRoute = true) {
       await act(async () =>
         root.render(
           <RegistryContext.Provider value={registry}>
-            <NewTaskFlowProvider active={active} flowKey="test-flow">
+            <NewTaskFlowProvider active={active} hasFlowRoute={hasFlowRoute} flowKey="test-flow">
               <Probe pickOnMount={pickOnMount} />
             </NewTaskFlowProvider>
           </RegistryContext.Provider>,
@@ -278,6 +277,23 @@ function setup() {
     },
   };
 }
+
+it("loads project data for a standalone picker and releases it when its route leaves", async () => {
+  using screen = setup();
+  await screen.render(false, undefined, false);
+  expect(screen.current.selectedProject).toBeNull();
+  expect(mocks.refs).not.toHaveBeenCalled();
+  expect(mocks.readFile).not.toHaveBeenCalled();
+
+  await screen.render(false);
+  expect(screen.current.selectedProject).toEqual(screen.projects[0]);
+  expect(screen.current.projectScopes.length).toBeGreaterThan(0);
+  expect(screen.events).toEqual([]);
+
+  await screen.render(false, undefined, false);
+  expect(screen.current.selectedProject).toBeNull();
+  expect(screen.current.projectScopes).toEqual([]);
+});
 
 it("keeps the draft on a project the screen picks as it mounts", async () => {
   using screen = setup();

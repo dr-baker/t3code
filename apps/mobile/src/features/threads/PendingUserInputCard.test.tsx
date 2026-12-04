@@ -98,7 +98,7 @@ function setup(questionMarkdown: string) {
         workspaceRoot="/repo"
         canOperateThread
         pendingUserInput={pendingUserInput}
-        maxHeight={{ value: 600 } as never}
+        getMaxHeight={() => 600}
         cardProgress={{ value: 1, set: () => {} } as never}
         cardCoverage={{ value: 0, set: () => {} } as never}
         collapsed={false}

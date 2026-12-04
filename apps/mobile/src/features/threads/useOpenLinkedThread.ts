@@ -1,7 +1,8 @@
 import { StackActions, useNavigation, useRoute, type Route } from "@react-navigation/native";
 import { use } from "react";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
+import { startOpeningEnvironmentThread } from "../../state/threads";
 import { linkedThreadStep } from "../../lib/android-workspace-navigation";
 import { linkedThreadRouteParams } from "./linkedThreadRoute";
 import {
@@ -16,12 +17,18 @@ export function useOpenLinkedThread() {
   const openInspector = useOpenThreadInspector();
   const openInInspector = use(ThreadInspectorNavigationContext);
   return (target: { readonly environmentId: string; readonly threadId: string }) => {
+    const state = navigation.getState();
+    const step = state ? linkedThreadStep(state, target) : "push";
+    if (openInInspector || step === "push") {
+      startOpeningEnvironmentThread(
+        EnvironmentId.make(target.environmentId),
+        ThreadId.make(target.threadId),
+      );
+    }
     if (openInInspector) {
       openInInspector({ type: "thread", ...target });
       return;
     }
-    const state = navigation.getState();
-    const step = state ? linkedThreadStep(state, target) : "push";
     if (
       step === "push" &&
       route.name === "Thread" &&

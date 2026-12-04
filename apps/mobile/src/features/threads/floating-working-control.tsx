@@ -17,6 +17,7 @@ import Animated, {
   type SharedValue,
   useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withSpring,
@@ -77,7 +78,7 @@ function settleWidth(next: number) {
 const CONTROL_OVERLAY_OFFSET = SCROLL_ARROW_SIZE + CONTROL_GAP - COMPOSER_CAPSULE_INSET;
 export const FLOATING_WORKING_CONTROL_COVERAGE = CONTROL_OVERLAY_OFFSET + CONTROL_GAP;
 
-export function FloatingWorkingControl(props: {
+type FloatingWorkingControlProps = {
   readonly colorScheme: "light" | "dark";
   readonly status: FloatingWorkingStatus | null;
   readonly extensionStatus?: { readonly label: string; readonly onPress: () => void } | null;
@@ -90,8 +91,31 @@ export function FloatingWorkingControl(props: {
   readonly onOpenAgents: () => void;
   readonly queuedCount: number;
   readonly onOpenQueue: () => void;
-  readonly lift?: SharedValue<number>;
-}) {
+  readonly popoverHeight: SharedValue<number> | null;
+  readonly questionLift: {
+    readonly progress: SharedValue<number>;
+    readonly coverage: SharedValue<number>;
+    readonly panelsTop: SharedValue<number>;
+    readonly cardTop: SharedValue<number>;
+  } | null;
+};
+
+export function FloatingWorkingControl(props: FloatingWorkingControlProps) {
+  const visible =
+    props.status !== null ||
+    props.devicePreview !== null ||
+    props.browserPreview !== null ||
+    props.showScrollToEnd ||
+    props.onScrollToFinalResponse !== null ||
+    props.agents !== null ||
+    props.queuedCount > 0;
+  // Keep the glass and arrow slots mounted after their first use for the hide transition.
+  const [shown, setShown] = useState(visible);
+  if (visible && !shown) setShown(true);
+  return visible || shown ? <FloatingWorkingControlContent {...props} /> : null;
+}
+
+function FloatingWorkingControlContent(props: FloatingWorkingControlProps) {
   const gt = useGT();
   const { width: windowWidth } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
@@ -117,15 +141,15 @@ export function FloatingWorkingControl(props: {
   const hasUpArrow = props.onScrollToFinalResponse !== null;
   const hasDownArrow = props.showScrollToEnd;
   const hasScrollArrows = hasUpArrow || hasDownArrow;
-  const [lastArrows, setLastArrows] = useState<{ readonly up: boolean; readonly down: boolean }>({
-    up: false,
-    down: true,
-  });
-  if (hasScrollArrows && (lastArrows.up !== hasUpArrow || lastArrows.down !== hasDownArrow)) {
+  const [lastArrows, setLastArrows] = useState<{
+    readonly up: boolean;
+    readonly down: boolean;
+  } | null>(null);
+  if (hasScrollArrows && (lastArrows?.up !== hasUpArrow || lastArrows?.down !== hasDownArrow)) {
     setLastArrows({ up: hasUpArrow, down: hasDownArrow });
   }
   const arrowGroupWidth =
-    lastArrows.up && lastArrows.down
+    lastArrows?.up && lastArrows.down
       ? SCROLL_ARROW_SIZE * 2 + SCROLL_ARROW_DIVIDER_WIDTH
       : SCROLL_ARROW_SIZE;
   const separationOffset = (CONTROL_GROUP_GAP + arrowGroupWidth) / 2;
@@ -150,10 +174,24 @@ export function FloatingWorkingControl(props: {
     separationProgress.set(withSpring(hasScrollArrows ? 1 : 0, SCROLL_ARROW_SPRING));
   }, [hasScrollArrows, separationProgress]);
 
-  const lift = props.lift;
-  const liftStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -(lift?.value ?? 0) }],
-  }));
+  const { popoverHeight, questionLift } = props;
+  const popoverLift = useDerivedValue(() => {
+    const height = popoverHeight?.value ?? 0;
+    return withTiming(height > 0 ? height + 8 : 0, {
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      reduceMotion: ReduceMotion.System,
+    });
+  });
+  const liftStyle = useAnimatedStyle(() => {
+    const cardLift =
+      questionLift === null
+        ? 0
+        : questionLift.progress.value * questionLift.coverage.value -
+          questionLift.panelsTop.value -
+          questionLift.cardTop.value;
+    return { transform: [{ translateY: -Math.max(cardLift, popoverLift.value) }] };
+  });
   const arrowTransformStyle = useAnimatedStyle(
     () => ({
       transform: [{ translateX: -separationOffset * (1 - separationProgress.value) }],
@@ -345,7 +383,7 @@ export function FloatingWorkingControl(props: {
     </View>
   );
 
-  const arrowGroup = (
+  const arrowGroup = lastArrows && (
     <ScrollArrowGroup
       visible={hasScrollArrows}
       showUp={lastArrows.up}
@@ -355,30 +393,33 @@ export function FloatingWorkingControl(props: {
     />
   );
   const arrowMotionStyle = hasCapsule ? arrowTransformStyle : standaloneArrowStyle;
-  const arrowControl = useGlass ? (
-    <AnimatedGlassView
-      colorScheme={props.colorScheme}
-      glassEffectStyle={{ style: hasScrollArrows ? "regular" : "none", animate: !reducedMotion }}
-      isInteractive
-      pointerEvents={hasScrollArrows ? "auto" : "none"}
-      accessibilityElementsHidden={!hasScrollArrows}
-      importantForAccessibility={hasScrollArrows ? "auto" : "no-hide-descendants"}
-      className="items-center justify-center overflow-hidden rounded-full"
-      style={arrowMotionStyle}
-    >
-      <Animated.View style={arrowContentStyle}>{arrowGroup}</Animated.View>
-    </AnimatedGlassView>
-  ) : (
-    <Animated.View
-      pointerEvents={hasScrollArrows ? "auto" : "none"}
-      accessibilityElementsHidden={!hasScrollArrows}
-      importantForAccessibility={hasScrollArrows ? "auto" : "no-hide-descendants"}
-      className="items-center justify-center overflow-hidden rounded-full border border-border bg-glass-fallback shadow-md shadow-black/10"
-      style={[arrowMotionStyle, arrowContentStyle]}
-    >
-      {arrowGroup}
-    </Animated.View>
-  );
+  const arrowControl =
+    lastArrows === null ? (
+      <View pointerEvents="none" style={{ width: arrowGroupWidth }} />
+    ) : useGlass ? (
+      <AnimatedGlassView
+        colorScheme={props.colorScheme}
+        glassEffectStyle={{ style: hasScrollArrows ? "regular" : "none", animate: !reducedMotion }}
+        isInteractive
+        pointerEvents={hasScrollArrows ? "auto" : "none"}
+        accessibilityElementsHidden={!hasScrollArrows}
+        importantForAccessibility={hasScrollArrows ? "auto" : "no-hide-descendants"}
+        className="items-center justify-center overflow-hidden rounded-full"
+        style={arrowMotionStyle}
+      >
+        <Animated.View style={arrowContentStyle}>{arrowGroup}</Animated.View>
+      </AnimatedGlassView>
+    ) : (
+      <Animated.View
+        pointerEvents={hasScrollArrows ? "auto" : "none"}
+        accessibilityElementsHidden={!hasScrollArrows}
+        importantForAccessibility={hasScrollArrows ? "auto" : "no-hide-descendants"}
+        className="items-center justify-center overflow-hidden rounded-full border border-border bg-glass-fallback shadow-md shadow-black/10"
+        style={[arrowMotionStyle, arrowContentStyle]}
+      >
+        {arrowGroup}
+      </Animated.View>
+    );
 
   return (
     <Animated.View

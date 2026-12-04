@@ -241,7 +241,7 @@ function MobileRewritesModal(
 ) {
   const gt = useGT();
   const { threadRef, runId, group, controller } = props;
-  const { config, canOperate, open, setOpen, setTab, error, busy, current, submit } = controller;
+  const { config, canOperate, setOpen, setTab, error, busy, current, submit } = controller;
   const selectThreadCost = useCallback(
     (result: AsyncResult.AsyncResult<ThreadCost, unknown>) =>
       Option.getOrNull(AsyncResult.value(result)),
@@ -255,7 +255,7 @@ function MobileRewritesModal(
     selectThreadCost,
   );
 
-  if (!open || !config) return null;
+  if (!config) return null;
 
   const originalRunCost = getThreadRunCost(threadCost, runId);
   const originalCostLabel = formatCostAmount(originalRunCost?.breakdown?.direct ?? originalRunCost);
@@ -383,7 +383,7 @@ export function MobileRewriteButton(
       >
         <SymbolView name="pencil.line" size={iconSize} tintColor={tintColor} />
       </Pressable>
-      <MobileRewritesModal {...props} controller={controller} />
+      {controller.open ? <MobileRewritesModal {...props} controller={controller} /> : null}
     </>
   );
 }
@@ -426,7 +426,7 @@ export function MobileRewrites(
           <SymbolView name="pencil.line" size={13} tintColor={iconColor} />
         </Pressable>
       </View>
-      <MobileRewritesModal {...props} controller={controller} />
+      {controller.open ? <MobileRewritesModal {...props} controller={controller} /> : null}
     </View>
   );
 }

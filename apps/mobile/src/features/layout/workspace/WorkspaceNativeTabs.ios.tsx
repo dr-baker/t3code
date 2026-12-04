@@ -5,11 +5,13 @@ import {
   useEnabledNavigationTabs,
 } from "./navigation-tabs";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
@@ -29,6 +31,7 @@ import {
   NativeWorkspaceTabActivityContext,
   WorkspaceColumnMetricsContext,
   WorkspaceSlotOptionsContext,
+  createWorkspaceSlotOptions,
 } from "../../../native/v5-workspace-context";
 import type { NativeLayoutMetrics } from "../../../lib/reserved-regions";
 import { useCompactWorkspaceTabs, useSystemWorkspaceTabBar } from "./useSystemWorkspaceTabBar";
@@ -41,11 +44,33 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
 
+// UIKit can uncover a newly mounted tab, or prewarm its hidden header, after a
+// committed header has gone a frame without another write.
+function SlotHeaderReady(props: {
+  readonly options: ReturnType<typeof createWorkspaceSlotOptions>;
+  readonly headerOnly: boolean;
+  readonly report: () => void;
+}) {
+  const headers = useSyncExternalStore(
+    props.options.headers.subscribe,
+    props.options.headers.getSnapshot,
+  );
+  const { headerOnly, report } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the settled native header to the owning tab after its last write commits
+  useEffect(() => {
+    if (headerOnly && headers.size === 0) return;
+    const frame = requestAnimationFrame(report);
+    return () => cancelAnimationFrame(frame);
+  }, [headers, headerOnly, report]);
+  return null;
+}
+
 /** Retain each native controller tree; removing its root can leave RNS's stack empty. */
 function RetainedWorkspaceTab(props: {
   readonly slot: string;
   readonly tab: NavigationTab;
   readonly active: boolean;
+  readonly reportedMounted: boolean;
   /** Render a slot that hasn't been shown yet: its header, and the page it opens with. */
   readonly prewarm: boolean;
   readonly setMountedSlots: Dispatch<SetStateAction<ReadonlySet<string>>>;
@@ -99,27 +124,16 @@ function RetainedWorkspaceTab(props: {
     isActive,
     headerOnly: content?.headerOnly === true,
   };
-  const [optionsByRoute, setOptionsByRoute] = useState<ReadonlyMap<string, object>>(new Map());
-  // Stable, so writers and the cleanups that depend on them don't re-run on every write.
-  const setRouteOptions = (routeKey: string, options: object) =>
-    setOptionsByRoute((current) =>
-      new Map(current).set(routeKey, { ...current.get(routeKey), ...options }),
-    );
-  const slotOptions = { byRoute: optionsByRoute, set: setRouteOptions };
-  const mounted = content !== null && !content.headerOnly;
+  const [slotOptions] = useState(createWorkspaceSlotOptions);
   const headerOnly = content?.headerOnly === true;
   const { slot, setMountedSlots, setPrewarmRequests } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the slot's mount to the host, which uncovers the tab then
-  useEffect(() => {
-    if (!mounted) return;
-    // Each header write commits in the render after it; the slot is ready once a frame passes
-    // without one, which is when its native header and content are in place.
-    const frame = requestAnimationFrame(() =>
-      setMountedSlots((current) => (current.has(slot) ? current : new Set(current).add(slot))),
-    );
-    return () => cancelAnimationFrame(frame);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each header write re-arms the frame
-  }, [mounted, optionsByRoute, slot, setMountedSlots]);
+  const reportReady = useCallback(() => {
+    if (headerOnly) {
+      setPrewarmRequests((current) => new Map(current).set(slot, (current.get(slot) ?? 0) + 1));
+    } else {
+      setMountedSlots((current) => (current.has(slot) ? current : new Set(current).add(slot)));
+    }
+  }, [headerOnly, setMountedSlots, setPrewarmRequests, slot]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a replacement slot (e.g. a re-enabled fourth tab) must report its own mount
   useEffect(
     () => () =>
@@ -131,19 +145,13 @@ function RetainedWorkspaceTab(props: {
       }),
     [slot, setMountedSlots],
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks UIKit to prewarm a hidden header after each write, since bar items it rebuilds fade in on their own first entry
-  useEffect(() => {
-    if (!headerOnly || optionsByRoute.size === 0) return;
-    const frame = requestAnimationFrame(() =>
-      setPrewarmRequests((current) => new Map(current).set(slot, (current.get(slot) ?? 0) + 1)),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [headerOnly, optionsByRoute, slot, setPrewarmRequests]);
-  // Built apart from the providers: a header option write re-renders their readers, not the tab.
   const body = content ? content.children(content.workspace, content.headerOnly) : null;
   return content ? (
     <NativeWorkspaceTabActivityContext value={activity}>
       <WorkspaceSlotOptionsContext value={slotOptions}>
+        {(headerOnly || !props.reportedMounted) && (
+          <SlotHeaderReady options={slotOptions} headerOnly={headerOnly} report={reportReady} />
+        )}
         <WorkspaceTabsContext value={content.workspace}>{body}</WorkspaceTabsContext>
       </WorkspaceSlotOptionsContext>
     </NativeWorkspaceTabActivityContext>
@@ -276,6 +284,7 @@ export function WorkspaceNativeTabs(props: {
                 <RetainedWorkspaceTab
                   slot={slot}
                   tab={tab}
+                  reportedMounted={mountedSlots.has(slot)}
                   prewarm={prewarm}
                   setMountedSlots={setMountedSlots}
                   setPrewarmRequests={setPrewarmRequests}

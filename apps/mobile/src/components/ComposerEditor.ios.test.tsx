@@ -144,6 +144,29 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
   squashAtomCommandFailure: vi.fn(),
 }));
 
+const search = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }));
+vi.mock("../state/queries", () => ({
+  useComposerPathSearch: (target: { query: string | null }) => {
+    useLayoutEffect(() => {
+      if (target.query === null) return;
+      search.start(target.query);
+      return () => {
+        search.stop(target.query);
+      };
+    }, [target.query]);
+    return { isPending: true, entries: [] };
+  },
+  useThreadSearch: () => undefined,
+  useComposerPullRequestSearch: () => ({ isPending: false, entries: [], error: null }),
+}));
+vi.mock("../state/provider-workspace-snapshot-refresh", () => ({
+  providerWorkspaceSnapshotRefresh: vi.fn(),
+}));
+
+import {
+  useComposerCommandInput,
+  useComposerCommandMenu,
+} from "../features/threads/use-composer-command-menu";
 import { appAtomRegistry } from "../state/atom-registry";
 import {
   clearComposerDraftContent,
@@ -281,4 +304,71 @@ it("does not flush past a paste whose event has not reached JS", async () => {
   expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("Before pasted");
   await act(async () => native.deliver!(caretMove));
   expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("Before pasted");
+});
+
+it("opens and releases mention search as the native editor enters and leaves a trigger", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const draftKey = "editor:mention-search";
+  const onChange = (text: string) => setComposerDraftText(draftKey, text);
+  function Suggestions({
+    input,
+    draftMessage,
+  }: {
+    input: ReturnType<typeof useComposerCommandInput>;
+    draftMessage: string;
+  }) {
+    useComposerCommandMenu({
+      input,
+      draftMessage,
+      environmentId: null,
+      ownerKey: draftKey,
+      projectCwd: null,
+      selectedProviderStatus: null,
+      hasThread: true,
+      hasCompactableConversation: false,
+      onChangeDraftMessage: onChange,
+      onOpenModelPicker: vi.fn(),
+    });
+    return null;
+  }
+  function Editor() {
+    const draft = useComposerDraft(draftKey);
+    const input = useComposerCommandInput({
+      draftMessage: draft.text,
+      ownerKey: draftKey,
+      environmentId: null,
+      projectCwd: null,
+      selectedProviderStatus: null,
+      focused: true,
+    });
+    return (
+      <>
+        <ComposerEditor
+          draftKey={draftKey}
+          value={draft.text}
+          onChangeText={onChange}
+          onSelectionChange={input.onSelectionChange}
+        />
+        {input.trigger && <Suggestions input={input} draftMessage={draft.text} />}
+      </>
+    );
+  }
+  const root = createRoot(document.createElement("div"));
+  await using _root = { [Symbol.asyncDispose]: async () => act(() => root.unmount()) };
+  await act(async () =>
+    root.render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <Editor />
+      </RegistryContext.Provider>,
+    ),
+  );
+  const editorMounts = native.mounts;
+  expect(search.start).not.toHaveBeenCalled();
+  await act(async () => emit("@src"));
+  expect(search.start).toHaveBeenCalledWith("src");
+  await act(async () => emit(""));
+  expect(search.stop).toHaveBeenCalledWith("src");
+  await act(async () => emit("keep typing"));
+  expect(native.text).toBe("keep typing");
+  expect(native.mounts).toBe(editorMounts);
 });

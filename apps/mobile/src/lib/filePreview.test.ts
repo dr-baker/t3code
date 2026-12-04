@@ -11,11 +11,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { inlineFilePreviewKind, isPdfFile } from "./filePreview";
+import { createThreadMediaVisibility } from "../features/threads/thread-media-visibility";
 import { ThreadInlineFilePreview } from "../features/threads/ThreadInlineFilePreview";
-import {
-  ThreadMediaRetainContext,
-  ThreadMediaVisibleContext,
-} from "../features/threads/ThreadMarkdownVideo";
+import { ThreadMediaRowContext } from "../features/threads/ThreadMarkdownVideo";
 import { AudioFilePreview } from "../features/files/AudioFilePreview";
 import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
@@ -160,7 +158,11 @@ vi.mock("../features/threads/ThreadMarkdownVideo", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../features/threads/ThreadMarkdownVideo")>();
   return {
     ...actual,
-    ThreadMediaVisibleContext: createContext(true),
+    ThreadMediaRowContext: createContext({
+      retain: () => {},
+      getSnapshot: () => true,
+      subscribe: () => () => {},
+    }),
     ThreadMarkdownVideo: (props: Parameters<typeof actual.ThreadMarkdownVideo>[0]) =>
       createElement(actual.ThreadMarkdownVideo, { ...props, thumbnailVisible: true }),
   };
@@ -176,7 +178,11 @@ vi.mock("../state/projects", () => ({
     fileMetadata: (input: unknown) => input,
   },
 }));
-vi.mock("../state/server", () => ({ serverEnvironment: {} }));
+vi.mock("../state/server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const config = Atom.make(null);
+  return { serverEnvironment: { configValueAtom: () => config } };
+});
 vi.mock("../state/session", () => ({
   readEnvironmentScope: () => true,
   usePreparedConnection: () => ({ _tag: "Some", value: { httpBaseUrl: "https://example.com" } }),
@@ -189,6 +195,11 @@ vi.mock("../state/entities", () => ({
   useEnvironmentPreviewTunnelOff: () => false,
 }));
 vi.mock("../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
+vi.mock("../features/threads/MobileRewrites", () => ({
+  MobileRewriteButton: () => null,
+  MobileRewrites: () => null,
+}));
+vi.mock("../features/browser/useOpenLocalPreview", () => ({ useOpenLocalPreview: () => vi.fn() }));
 vi.mock("../features/threads/useOpenThreadLink", () => ({ useOpenThreadLink: () => vi.fn() }));
 vi.mock("../features/threads/HandoffRequestCard", () => ({ HandoffRequestCard: () => null }));
 vi.mock("../state/use-thread-selection", () => ({
@@ -225,14 +236,19 @@ vi.mock("@legendapp/list/keyboard", () => ({
   KeyboardAwareLegendList: (props: {
     data: ThreadFeedEntry[];
     renderItem(info: { item: ThreadFeedEntry; index: number }): ReactNode;
-  }) =>
-    props.data.map((item, index) =>
+    onViewableItemsChanged(info: { viewableItems: { key: string }[] }): void;
+  }) => {
+    useEffect(
+      () =>
+        props.onViewableItemsChanged({
+          viewableItems: props.data.map((item) => ({ key: item.id })),
+        }),
+      [props.data, props.onViewableItemsChanged],
+    );
+    return props.data.map((item, index) =>
       createElement("div", { key: item.id }, props.renderItem({ item, index })),
-    ),
-}));
-vi.mock("@legendapp/list/react-native", () => ({
-  useViewabilityAmount: (callback: (token: { sizeVisible: number }) => void) =>
-    useEffect(() => callback({ sizeVisible: 1 }), [callback]),
+    );
+  },
 }));
 vi.mock("react-native-reanimated", () => {
   const transition = { delay: () => transition, duration: () => transition };
@@ -1344,31 +1360,31 @@ describe("ThreadInlineFilePreview playback", () => {
     const container = document.createElement("div");
     root = createRoot(container);
     const retainRow = vi.fn();
-    const render = (visible: boolean) =>
+    const visibility = createThreadMediaVisibility();
+    const audioRow = { ...visibility.row("audio"), retain: retainRow };
+    const render = (visible: boolean) => {
+      visibility.update({ viewableItems: visible ? [{ key: "audio" }] : [] });
       root!.render(
         createElement(
-          ThreadMediaRetainContext,
-          { value: retainRow },
-          createElement(
-            ThreadMediaVisibleContext,
-            { value: visible },
-            createElement(ThreadInlineFilePreview, {
-              source: { kind: "document", name: "sound.mp3", uri: "https://example.com/sound.mp3" },
-              onOpen() {},
-            }),
-          ),
+          ThreadMediaRowContext,
+          { value: audioRow },
+          createElement(ThreadInlineFilePreview, {
+            source: { kind: "document", name: "sound.mp3", uri: "https://example.com/sound.mp3" },
+            onOpen() {},
+          }),
         ),
       );
+    };
     await act(async () => render(true));
     const playButton = () =>
       container.querySelector<HTMLButtonElement>('button[aria-label="Play audio"]');
     const pauseButton = () =>
       container.querySelector<HTMLButtonElement>('button[aria-label="Pause audio"]');
     expect(playButton()).not.toBeNull();
-    // An idle preview still unmounts off-screen, so off-screen rows stay cheap.
-    await act(async () => render(false));
+    // The list reports scrolling without rendering the feed or the row.
+    await act(async () => visibility.update({ viewableItems: [{ key: "other" }] }));
     expect(playButton()).toBeNull();
-    await act(async () => render(true));
+    await act(async () => visibility.update({ viewableItems: [{ key: "audio" }] }));
     await act(async () => playButton()!.click());
     expect(audio.player.play).toHaveBeenCalledOnce();
     expect(pauseButton()).not.toBeNull();

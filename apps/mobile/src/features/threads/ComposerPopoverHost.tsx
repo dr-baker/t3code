@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import { createContext, useContext, useRef, useState } from "react";
-import { View, type ViewInstance } from "react-native";
+import { Platform, View, type ViewInstance } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 
 type ComposerPopoverHostValue = {
@@ -35,7 +35,11 @@ export function ComposerPopoverHost(props: {
         collapsable={false}
         pointerEvents="box-none"
         className={props.inFlow ? undefined : "absolute inset-0"}
-        onLayout={props.hidden ? undefined : () => setLayoutVersion((version) => version + 1)}
+        onLayout={
+          Platform.OS === "android" && !props.hidden
+            ? () => setLayoutVersion((version) => version + 1)
+            : undefined
+        }
       >
         {props.children}
         {props.hidden ? null : content}

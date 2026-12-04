@@ -113,7 +113,7 @@ vi.mock("../features/threads/ThreadMarkdownImage", () => ({ ThreadMarkdownImageV
 
 import {
   ThreadMarkdownVideo,
-  ThreadMediaVisibleContext,
+  ThreadMediaRowContext,
 } from "../features/threads/ThreadMarkdownVideo";
 import {
   PullRequestMedia,
@@ -182,7 +182,9 @@ function setup(kind: "thread" | "PR" | "files", compact = false) {
                 resolvePlaybackUri={mocks.refresh}
               />
             ) : kind === "thread" ? (
-              <ThreadMediaVisibleContext value={visible}>
+              <ThreadMediaRowContext
+                value={{ getSnapshot: () => visible, subscribe: () => () => {}, retain: () => {} }}
+              >
                 <ThreadMarkdownVideo
                   source={{
                     type: "media",
@@ -196,7 +198,7 @@ function setup(kind: "thread" | "PR" | "files", compact = false) {
                     },
                   }}
                 />
-              </ThreadMediaVisibleContext>
+              </ThreadMediaRowContext>
             ) : (
               <PullRequestMediaContext value={{ environmentId, cwd: "/project" }}>
                 <PullRequestMediaVisibleContext value={visible}>

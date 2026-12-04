@@ -6,7 +6,8 @@ import {
 } from "../lib/pullRequestNavigation";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useProjects, useThreadShell } from "../state/entities";
+import { environmentProjects } from "../state/projects";
+import { environmentThreadShells } from "../state/threads";
 import { tryOpenWebLink } from "../lib/openExternalUrl";
 import { appAtomRegistry } from "../state/atom-registry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -23,7 +24,6 @@ type PullRequestContext = { readonly environmentId: string; readonly projectId: 
 // Avoid useRoute so layouts without route context can open any thread's pull requests.
 export function useNavigateToPullRequest(options?: { readonly replace?: boolean }) {
   const navigation = useNavigation();
-  const projects = useProjects();
   const replace = options?.replace;
   const readPreview = useAtomQueryRunner(composerPullRequests.preview, {
     reportFailure: false,
@@ -36,6 +36,7 @@ export function useNavigateToPullRequest(options?: { readonly replace?: boolean 
   return async (url: string, context: PullRequestContext | null) => {
     // Read at press time so a config push does not hand every link a new handler.
     const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
+    const projects = appAtomRegistry.get(environmentProjects.projectsAtom);
     const destination = nativePullRequestDestination(url, context, projects, (environmentId) =>
       serverConfigs.has(environmentId),
     );
@@ -118,19 +119,22 @@ export function useOpenPullRequest(options?: {
   };
   const environmentId = options?.context?.environmentId ?? first(routeContext?.environmentId);
   const threadId = first(routeContext?.threadId);
-  const thread = useThreadShell(
-    environmentId && threadId
-      ? { environmentId: EnvironmentId.make(environmentId), threadId: ThreadId.make(threadId) }
-      : null,
-  );
-  const projectId =
-    options?.context?.projectId ?? first(routeContext?.projectId) ?? thread?.projectId;
+  const contextProjectId = options?.context?.projectId ?? first(routeContext?.projectId);
   const navigateToPullRequest = useNavigateToPullRequest({ replace: options?.replace });
-  return (url: string) =>
-    navigateToPullRequest(
+  return (url: string) => {
+    const projectId =
+      contextProjectId ??
+      (environmentId && threadId
+        ? appAtomRegistry.get(
+            environmentThreadShells.threadShellAtom({
+              environmentId: EnvironmentId.make(environmentId),
+              threadId: ThreadId.make(threadId),
+            }),
+          )?.projectId
+        : undefined);
+    return navigateToPullRequest(
       url,
-      environmentId && projectId
-        ? { environmentId: String(environmentId), projectId: String(projectId) }
-        : null,
+      environmentId && projectId ? { environmentId, projectId } : null,
     );
+  };
 }

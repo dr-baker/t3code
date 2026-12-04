@@ -33,7 +33,11 @@ vi.mock("./NativeScrollViewMarker", () => ({
 }));
 
 import { V5CardStackView, type V5StackViewProps } from "./createV5StackNavigator.ios";
-import { NativeWorkspaceTabActivityContext } from "./v5-workspace-context";
+import {
+  createWorkspaceSlotOptions,
+  NativeWorkspaceTabActivityContext,
+  WorkspaceSlotOptionsContext,
+} from "./v5-workspace-context";
 
 const home = { key: "home", name: "Home" };
 const thread = { key: "thread", name: "Thread" };
@@ -68,17 +72,20 @@ function renderThreadStack(tabActive?: boolean) {
   });
   const onRootVisibilityChange = vi.fn();
   const onNativePopChange = vi.fn();
+  const slot = createWorkspaceSlotOptions();
   const stack = (
-    <V5CardStackView
-      {...({
-        state,
-        navigation,
-        descriptors: { home: descriptor(home), thread: descriptor(thread) },
-        describe: () => descriptor(home),
-      } as unknown as V5StackViewProps)}
-      onRootVisibilityChange={onRootVisibilityChange}
-      onNativePopChange={onNativePopChange}
-    />
+    <WorkspaceSlotOptionsContext value={slot}>
+      <V5CardStackView
+        {...({
+          state,
+          navigation,
+          descriptors: { home: descriptor(home), thread: descriptor(thread) },
+          describe: () => descriptor(home),
+        } as unknown as V5StackViewProps)}
+        onRootVisibilityChange={onRootVisibilityChange}
+        onNativePopChange={onNativePopChange}
+      />
+    </WorkspaceSlotOptionsContext>
   );
   const root = createRoot(document.createElement("div"));
   act(() =>
@@ -93,6 +100,7 @@ function renderThreadStack(tabActive?: boolean) {
     ),
   );
   return {
+    slot,
     onRootVisibilityChange,
     onNativePopChange,
     [Symbol.dispose]() {
@@ -137,4 +145,21 @@ it("ignores card events from an inactive workspace tab", () => {
   fire("thread", "onWillDisappear");
   expect(stack.onRootVisibilityChange).not.toHaveBeenCalled();
   expect(stack.onNativePopChange).not.toHaveBeenCalled();
+});
+
+it("applies slot option writes to just the addressed native card", () => {
+  using stack = renderThreadStack(true);
+  const homeScreen = screens.get("home");
+  act(() => stack.slot.set("thread", { gestureEnabled: false }));
+  const guardedThread = screens.get("thread");
+  expect(guardedThread?.preventNativeDismiss).toBe(true);
+  expect(screens.get("home")).toBe(homeScreen);
+
+  act(() => stack.slot.set("thread", { gestureEnabled: false }));
+  expect(screens.get("thread")).toBe(guardedThread);
+  act(() => stack.slot.set("thread", { title: "Updated" }));
+  expect(screens.get("thread")?.preventNativeDismiss).toBe(true);
+  act(() => stack.slot.set("thread", { gestureEnabled: undefined }));
+  expect(screens.get("thread")?.preventNativeDismiss).toBe(false);
+  expect(screens.get("home")).toBe(homeScreen);
 });

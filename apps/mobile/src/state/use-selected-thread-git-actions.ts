@@ -22,7 +22,7 @@ import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { AsyncResult } from "effect/reactivity";
 
-import { useBranches } from "./queries";
+import { refreshBranches } from "./queries";
 import { threadEnvironment } from "./threads";
 import { vcsActionManager, vcsEnvironment } from "./vcs";
 import { uuidv4 } from "../lib/uuid";
@@ -39,8 +39,8 @@ import {
   showGitActionResult,
   type GitActionResultNotification,
 } from "./use-vcs-action-state";
-import { useThreadSelection } from "./use-thread-selection";
-import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
+import { useThreadSelection, type ThreadSelectionState } from "./use-thread-selection";
+import { useThreadWorktree } from "./use-selected-thread-worktree";
 
 function refreshFailureMessage(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
@@ -63,6 +63,15 @@ const selectedThreadStatusRevalidation = createVcsStatusRevalidationAtomFamily({
  * keeps the thread as the owner of the work but never writes its branch back onto the thread.
  */
 export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
+  const selection = useThreadSelection();
+  return useThreadGitActions(selection, useThreadWorktree(selection), repository);
+}
+
+export function useThreadGitActions(
+  { selectedThread, selectedThreadProject }: ThreadSelectionState,
+  threadWorktree: ReturnType<typeof useThreadWorktree>,
+  repository?: GitRepositoryTarget,
+) {
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -72,7 +81,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   const createRef = useAtomCommand(vcsEnvironment.createRef, { reportFailure: false });
   const createWorktree = useAtomCommand(vcsEnvironment.createWorktree, { reportFailure: false });
   const pull = useAtomCommand(vcsEnvironment.pull, { reportFailure: false });
-  const { selectedThread, selectedThreadProject } = useThreadSelection();
   const threadRef = selectedThread
     ? { environmentId: selectedThread.environmentId, threadId: selectedThread.id }
     : null;
@@ -93,7 +101,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   const canCreateFeatureBranch = followsThreadBranch
     ? canChangeThreadBranch
     : canWriteSourceControl;
-  const threadWorktree = useSelectedThreadWorktree();
   const { selectedThreadWorktreePath } = threadWorktree;
   const selectedThreadCwd = repository?.cwd ?? threadWorktree.selectedThreadCwd;
   const runStackedAction = useAtomCommand(
@@ -110,7 +117,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     cwd: selectedThreadGitRootCwd,
     query: null,
   };
-  const branchState = useBranches(branchTarget);
   const updateThreadGitContext = async (
     thread: NonNullable<typeof selectedThread>,
     nextState: {
@@ -283,7 +289,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
       input.nextThreadState && followsThreadBranch
         ? await updateThreadGitContext(input.thread, input.nextThreadState)
         : AsyncResult.success(undefined);
-    branchState.refresh();
+    refreshBranches(branchTarget);
     await refreshSelectedThreadGitStatus({ quiet: true, cwd: input.cwd });
     return AsyncResult.isFailure(updateResult)
       ? AsyncResult.failure(updateResult.cause)

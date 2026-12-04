@@ -71,7 +71,6 @@ import { vcsEnvironment } from "../../state/vcs";
 import { type QueuedThreadMessage } from "../../state/thread-outbox";
 import {
   setPendingConnectionError,
-  useRemoteConnectionStatus,
   useSavedRemoteConnections,
 } from "../../state/use-remote-environment-registry";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
@@ -242,14 +241,16 @@ const NewTaskFlowContext = React.createContext<NewTaskFlowContextValue | null>(n
 export function NewTaskFlowProvider(
   props: React.PropsWithChildren<{
     active?: boolean;
+    /** Drafts covered by another thread and standalone project pickers still need their data. */
+    hasFlowRoute: boolean;
     /** Identifies the draft route this flow serves; a new key starts a fresh flow. */
     flowKey?: string;
     routeDraftId?: string;
   }>,
 ) {
-  const projects = useProjects();
+  const projects = useProjects(props.hasFlowRoute);
   const messages = useMessages();
-  const threads = useThreadShells();
+  const threads = useThreadShells(props.hasFlowRoute);
   const { savedConnectionsById } = useSavedRemoteConnections();
   const groupingSettings = useMobileProjectGroupingSettings();
 
@@ -279,10 +280,10 @@ export function NewTaskFlowProvider(
   // environment's projects loading first says nothing about it.
   const stampedEnvironmentId = routeDraft.project?.environmentId ?? null;
   const connectionsReady = useConnectionsReady();
+  const connectedEnvironments = useWorkspaceEnvironments();
   const stampedEnvironmentConnection =
-    useWorkspaceEnvironments().find(
-      (environment) => environment.environmentId === stampedEnvironmentId,
-    )?.connectionState ?? null;
+    connectedEnvironments.find((environment) => environment.environmentId === stampedEnvironmentId)
+      ?.connectionState ?? null;
   const stampedEnvironmentShell = useEnvironmentShellReadiness(stampedEnvironmentId);
   const stampedEnvironmentLoading = stampedEnvironmentProjectsLoading({
     connectionsReady,
@@ -369,8 +370,7 @@ export function NewTaskFlowProvider(
   const modelSelectionNow = useNowMinuteMs();
   const projectDefaults = useNewTaskProjectDefaults(selectedProject);
   const isScratchDraft = projectDefaults.isScratch;
-  const serverConfigs = useServerConfigs();
-  const { connectedEnvironments } = useRemoteConnectionStatus();
+  const serverConfigs = useServerConfigs(isScratchDraft);
   const selectedProjectDraftKey = selectedProject ? activeDraftKey : null;
   const activePendingKey =
     props.active === false
@@ -856,14 +856,6 @@ export function NewTaskFlowProvider(
     };
   };
 
-  const scratchEnvironments = connectedEnvironments.filter(
-    (environment) =>
-      availableScratchWorkspaceRoot(
-        environment.connectionState,
-        serverConfigs.get(environment.environmentId),
-      ) !== null,
-  );
-
   const selectedRepositoryKey = selectedProject?.repositoryIdentity
     ? repositoryGroupingKeyOf(selectedProject.repositoryIdentity)
     : null;
@@ -873,10 +865,18 @@ export function NewTaskFlowProvider(
   const selectedProjectTitle = selectedProject?.title ?? null;
   const environments = (() => {
     if (isScratchDraft) {
-      return scratchEnvironments.map((environment) => ({
-        environmentId: environment.environmentId,
-        environmentLabel: environment.environmentLabel,
-      }));
+      return connectedEnvironments
+        .filter(
+          (environment) =>
+            availableScratchWorkspaceRoot(
+              environment.connectionState,
+              serverConfigs.get(environment.environmentId),
+            ) !== null,
+        )
+        .map((environment) => ({
+          environmentId: environment.environmentId,
+          environmentLabel: environment.environmentLabel,
+        }));
     }
     const seen = new Set<EnvironmentId>();
     const result: Array<{

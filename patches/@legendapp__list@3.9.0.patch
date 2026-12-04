@@ -1,8 +1,122 @@
+diff --git a/animated.d.ts b/animated.d.ts
+index 30517af71de5820f99dff7fe9524bd8fe0df4aaa..737795838ec0bcaee7be108aa5ffb66fdfdcba2b 100644
+--- a/animated.d.ts
++++ b/animated.d.ts
+@@ -189,6 +189,8 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+      * @default undefined
+      */
+     estimatedItemSize?: number;
++    /** Initial estimate for an individual item. Measured and fixed sizes take precedence. */
++    getEstimatedItemSize?: (item: ItemT, index: number) => number | undefined;
+     /**
+      * Estimated size of the ScrollView in pixels, a hint for the first render to improve performance
+      * @default undefined
+diff --git a/keyboard.js b/keyboard.js
+index d810cffa6b3ed42e485810eea16affec8df2d6e0..c5dac490d3ec4ce7055202257c7ea54e8f928d7c 100644
+--- a/keyboard.js
++++ b/keyboard.js
+@@ -336,6 +336,7 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+           applyWorkaroundForContentInsetHitTestBug,
+           blankSpace,
+           extraContentPadding: contentInsetEndAdjustment,
++          initialViewportHeight: rest.estimatedListSize?.height,
+           freeze,
+           keyboardLiftBehavior,
+           offset: keyboardOffset,
+@@ -361,7 +362,8 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+       freeze,
+       keyboardLiftBehavior,
+       keyboardOffset,
+-      onContentInsetChange
++      onContentInsetChange,
++      rest.estimatedListSize?.height
+     ]
+   );
+   const AnimatedLegendListInternal = reanimated.AnimatedLegendList;
+@@ -370,6 +372,14 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+     {
+       anchoredEndSpace: anchoredEndSpaceWithBlankSpace,
+       anchoredEndSpaceOwnerInternal: "scroll",
++      getInitialContentInsetInternal: () => {
++        const viewport = rest.estimatedListSize?.height;
++        if (reactNative$1.Platform.OS !== "ios" || isHorizontal || !viewport || !contentInsetEndAdjustment || initialKeyboardHeight > 0) return;
++        // The keyboard scroll view reports its inset after mount. Use the same reserved
++        // composer space for the initial offset, then let native reports take over.
++        const adjustment = Math.min(viewport, Math.max(0, contentInsetEndAdjustment.value));
++        return { bottom: staticBottomInset + adjustment };
++      },
+       contentExtentComponentInternal: ReanimatedContentExtent,
+       ref: combinedRef,
+       refScrollView: combinedScrollRef,
+diff --git a/keyboard.mjs b/keyboard.mjs
+index c7d63f8ba5504839e0ada19ec4ceb268c7f4014e..727948e92c186953586dd33276fb2411d5c008ba 100644
+--- a/keyboard.mjs
++++ b/keyboard.mjs
+@@ -312,6 +312,7 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+           applyWorkaroundForContentInsetHitTestBug,
+           blankSpace,
+           extraContentPadding: contentInsetEndAdjustment,
++          initialViewportHeight: rest.estimatedListSize?.height,
+           freeze,
+           keyboardLiftBehavior,
+           offset: keyboardOffset,
+@@ -337,7 +338,8 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+       freeze,
+       keyboardLiftBehavior,
+       keyboardOffset,
+-      onContentInsetChange
++      onContentInsetChange,
++      rest.estimatedListSize?.height
+     ]
+   );
+   const AnimatedLegendListInternal = AnimatedLegendList;
+@@ -346,6 +348,14 @@ var KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList2(
+     {
+       anchoredEndSpace: anchoredEndSpaceWithBlankSpace,
+       anchoredEndSpaceOwnerInternal: "scroll",
++      getInitialContentInsetInternal: () => {
++        const viewport = rest.estimatedListSize?.height;
++        if (Platform.OS !== "ios" || isHorizontal || !viewport || !contentInsetEndAdjustment || initialKeyboardHeight > 0) return;
++        // The keyboard scroll view reports its inset after mount. Use the same reserved
++        // composer space for the initial offset, then let native reports take over.
++        const adjustment = Math.min(viewport, Math.max(0, contentInsetEndAdjustment.value));
++        return { bottom: staticBottomInset + adjustment };
++      },
+       contentExtentComponentInternal: ReanimatedContentExtent,
+       ref: combinedRef,
+       refScrollView: combinedScrollRef,
+diff --git a/react-native.d.ts b/react-native.d.ts
+index 4c3bc016daca018a1334bf42996254249bb66b15..a7f5391d31442fe851f728888bdc666807ae16ce 100644
+--- a/react-native.d.ts
++++ b/react-native.d.ts
+@@ -189,6 +189,8 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+      * @default undefined
+      */
+     estimatedItemSize?: number;
++    /** Initial estimate for an individual item. Measured and fixed sizes take precedence. */
++    getEstimatedItemSize?: (item: ItemT, index: number) => number | undefined;
+     /**
+      * Estimated size of the ScrollView in pixels, a hint for the first render to improve performance
+      * @default undefined
 diff --git a/react-native.js b/react-native.js
-index 785118ab1ac204e831ea6167331a6e8dbc34ed98..74ef4bfba918098ed5bac72b0e94f79f6598f230 100644
+index 785118ab1ac204e831ea6167331a6e8dbc34ed98..970993bd03e7d9396f0d676930a60ce6a2978457 100644
 --- a/react-native.js
 +++ b/react-native.js
-@@ -1344,7 +1344,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+@@ -765,6 +765,13 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   if (preferCachedSize && renderedSize !== void 0) {
+     return renderedSize;
+   }
++  // An estimate for this exact item takes precedence over a sample from other rows of its type.
++  const explicitEstimate = state.props.getEstimatedItemSize?.(data, index);
++  if (explicitEstimate !== undefined) {
++    size = explicitEstimate + ctx.scrollAxisGap;
++    setSize(ctx, key, size, notifyTotalSize);
++    return size;
++  }
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+@@ -1344,7 +1351,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
      return;
    }
    if (contentSize > 0 && queuedInitialLayout) {
@@ -12,7 +126,117 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..74ef4bfba918098ed5bac72b0e94f79f
      const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
      const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
      if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
-@@ -8288,7 +8289,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -3167,6 +3175,7 @@ function rearmBootstrapInitialScroll(ctx, options) {
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (bootstrapInitialScroll) {
++    bootstrapInitialScroll.measuredViewportPass = void 0;
+     bootstrapInitialScroll.passCount = 0;
+     bootstrapInitialScroll.previousResolvedOffset = void 0;
+     bootstrapInitialScroll.scroll = options.scroll;
+@@ -3429,13 +3438,22 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+     }
+   }
+ }
+-function handleBootstrapInitialScrollLayoutChange(ctx) {
++function handleBootstrapInitialScrollLayoutChange(ctx, previousBootstrap) {
+   var _a3, _b;
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
++    const pass = previousBootstrap && previousBootstrap === bootstrapInitialScroll && previousBootstrap.measuredViewportPass;
++    if (pass && pass.target === initialScroll && pass.offset === resolvedOffset &&
++        bootstrapInitialScroll.previousResolvedOffset === resolvedOffset && bootstrapInitialScroll.passCount === 1 &&
++        pass.epoch === peek$(ctx, "containerLayoutEpoch") && pass.contentSize === getContentSize(ctx)) {
++      // The measured first pass already queued its normal second validation.
++      bootstrapInitialScroll.measuredViewportPass = void 0;
++      ensureBootstrapInitialScrollFrameTicker(ctx);
++      return;
++    }
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+     if (!bootstrapInitialScroll && (scrollingTo || state.didFinishInitialScroll)) {
+       const currentOffset = scrollingTo ? (_b = scrollingTo.targetOffset) != null ? _b : scrollingTo.offset : getObservedBootstrapInitialScrollOffset(state);
+@@ -3463,7 +3481,7 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+     }
+   }
+ }
+-function evaluateBootstrapInitialScroll(ctx) {
++function evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout) {
+   var _a3, _b;
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+@@ -3513,6 +3531,14 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    if (didMeasureEstimatedLayout) {
++      bootstrapInitialScroll.measuredViewportPass = {
++        target: initialScroll,
++        offset: resolvedOffset,
++        epoch: peek$(ctx, "containerLayoutEpoch"),
++        contentSize: getContentSize(ctx)
++      };
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -5044,6 +5070,15 @@ function calculateItemsInView(ctx, params = {}) {
+       state.previousIndexByKey = indexByKey;
+     }
+     totalSize = getContentSize(ctx, includeContentContainerMinSize);
++    if (suppressInitialScrollSideEffects && initialScroll) {
++      // The position pass can revise every preceding estimate. Assign containers in the
++      // coordinates of the newly resolved target, just as readiness validation will.
++      const currentTarget = resolveInitialScrollOffset(ctx, initialScroll);
++      if (Math.abs(currentTarget - nativeScrollState) > 1) {
++        updateScroll2(currentTarget);
++        updateScrollRange();
++      }
++    }
+     if (positionRecalculationStartIndex !== void 0) {
+       state.positionRecalculationStartIndex = void 0;
+     }
+@@ -5355,7 +5390,7 @@ function calculateItemsInView(ctx, params = {}) {
+       return;
+     }
+     if (suppressInitialScrollSideEffects) {
+-      evaluateBootstrapInitialScroll(ctx);
++      evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout);
+       return;
+     }
+     maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+@@ -7350,23 +7385,23 @@ function doInitialAllocateContainers(ctx) {
+   const hasContainers = peek$(ctx, "numContainers");
+   if (scrollLength > 0 && data.length > 0 && !hasContainers) {
+     let averageItemSize;
+-    if (getFixedItemSize) {
++    if (getFixedItemSize || state.props.getEstimatedItemSize) {
+       let totalSize = 0;
+       const num = Math.min(20, data.length);
+       for (let i = 0; i < num; i++) {
+         const item = data[i];
+         if (item !== void 0) {
+           const itemType = (_a3 = getItemType == null ? void 0 : getItemType(item, i)) != null ? _a3 : "";
+-          totalSize += ((_b = getFixedItemSize(item, i, itemType)) != null ? _b : estimatedItemSize) + ctx.scrollAxisGap;
++          totalSize += (getFixedItemSize?.(item, i, itemType) ?? state.props.getEstimatedItemSize?.(item, i) ?? estimatedItemSize) + ctx.scrollAxisGap;
+         }
+       }
+       averageItemSize = totalSize / num;
+     } else {
+       averageItemSize = estimatedItemSize + ctx.scrollAxisGap;
+     }
+-    const numContainers = Math.max(
+-      1,
+-      Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns)
++    const numContainers = Math.min(
++      data.length,
++      Math.max(1, Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns))
+     );
+     for (let i = 0; i < numContainers; i++) {
+       set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
+@@ -8288,7 +8323,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -24,11 +248,72 @@ index 785118ab1ac204e831ea6167331a6e8dbc34ed98..74ef4bfba918098ed5bac72b0e94f79f
        elementAtIndex: (index) => {
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -8667,6 +8705,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     estimatedItemSize = 100,
+     estimatedListSize,
+     extraData,
++    getEstimatedItemSize,
+     getFixedItemSize,
+     getItemType,
+     horizontal,
+@@ -8728,6 +8767,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const animatedPropsInternal = props.animatedPropsInternal;
+   const {
+     anchoredEndSpaceOwnerInternal,
++    getInitialContentInsetInternal,
+     contentExtentComponentInternal,
+     positionComponentInternal,
+     stickyPositionComponentInternal,
+@@ -8838,7 +8878,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+         containerItemGenerations: [],
+         containerItemKeys: /* @__PURE__ */ new Map(),
+         containerItemMetadata: /* @__PURE__ */ new Map(),
+-        contentInsetOverride: void 0,
++        contentInsetOverride: getInitialContentInsetInternal?.(),
+         dataChangeEpoch: 0,
+         dataChangeNeedsScrollUpdate: false,
+         didColumnsChange: false,
+@@ -8967,6 +9007,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     dataVersion,
+     drawDistance,
+     estimatedItemSize,
++    getEstimatedItemSize: useWrapIfItem(getEstimatedItemSize),
+     getFixedItemSize: useWrapIfItem(getFixedItemSize),
+     getItemType: useWrapIfItem(getItemType),
+     hasExternalScroll,
+@@ -9190,11 +9231,12 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       const previousScrollLength = state.scrollLength;
+       const previousOtherAxisSize = state.otherAxisSize;
+       const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
++      const previousBootstrap = hadEstimatedInitialLayout ? getBootstrapInitialScrollSession(state) : void 0;
+       handleLayout(ctx, layout, setCanRender);
+       maybeUpdateAnchoredEndSpace(ctx);
+       const didLayoutAffectBootstrapTarget = previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
+       if (usesBootstrapInitialScroll && (hadEstimatedInitialLayout && !state.hasEstimatedInitialLayout || !fromLayoutEffect && didLayoutAffectBootstrapTarget)) {
+-        handleBootstrapInitialScrollLayoutChange(ctx);
++        handleBootstrapInitialScrollLayoutChange(ctx, didLayoutAffectBootstrapTarget ? void 0 : previousBootstrap);
+       }
+       if (usesBootstrapInitialScroll) {
+         return;
 diff --git a/react-native.mjs b/react-native.mjs
-index 8aae009e1fcd890150e5f216c488ef8ee1747940..65330874626f55b3acb98e40dff999d6002863e6 100644
+index 8aae009e1fcd890150e5f216c488ef8ee1747940..5753640ceefe256068136f149ff7a494bd4d5f7e 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
-@@ -1323,7 +1323,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
+@@ -744,6 +744,13 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   if (preferCachedSize && renderedSize !== void 0) {
+     return renderedSize;
+   }
++  // An estimate for this exact item takes precedence over a sample from other rows of its type.
++  const explicitEstimate = state.props.getEstimatedItemSize?.(data, index);
++  if (explicitEstimate !== undefined) {
++    size = explicitEstimate + ctx.scrollAxisGap;
++    setSize(ctx, key, size, notifyTotalSize);
++    return size;
++  }
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+@@ -1323,7 +1330,8 @@ function checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck) {
      return;
    }
    if (contentSize > 0 && queuedInitialLayout) {
@@ -38,7 +323,117 @@ index 8aae009e1fcd890150e5f216c488ef8ee1747940..65330874626f55b3acb98e40dff999d6
      const isAtEnd = isContentLess || distanceFromEnd <= EDGE_POSITION_EPSILON;
      const deferEndExit = !isAtEnd && state.measuringContainersInLayout && (maintainingScrollAtEnd === "pending-instant" || maintainingScrollAtEnd === "pending-animated") && !state.endFollowInterrupted && peek$(ctx, "isAtEnd");
      if (!deferEndExit) set$(ctx, "isAtEnd", isAtEnd);
-@@ -8267,7 +8268,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -3146,6 +3154,7 @@ function rearmBootstrapInitialScroll(ctx, options) {
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (bootstrapInitialScroll) {
++    bootstrapInitialScroll.measuredViewportPass = void 0;
+     bootstrapInitialScroll.passCount = 0;
+     bootstrapInitialScroll.previousResolvedOffset = void 0;
+     bootstrapInitialScroll.scroll = options.scroll;
+@@ -3408,13 +3417,22 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+     }
+   }
+ }
+-function handleBootstrapInitialScrollLayoutChange(ctx) {
++function handleBootstrapInitialScrollLayoutChange(ctx, previousBootstrap) {
+   var _a3, _b;
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
++    const pass = previousBootstrap && previousBootstrap === bootstrapInitialScroll && previousBootstrap.measuredViewportPass;
++    if (pass && pass.target === initialScroll && pass.offset === resolvedOffset &&
++        bootstrapInitialScroll.previousResolvedOffset === resolvedOffset && bootstrapInitialScroll.passCount === 1 &&
++        pass.epoch === peek$(ctx, "containerLayoutEpoch") && pass.contentSize === getContentSize(ctx)) {
++      // The measured first pass already queued its normal second validation.
++      bootstrapInitialScroll.measuredViewportPass = void 0;
++      ensureBootstrapInitialScrollFrameTicker(ctx);
++      return;
++    }
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+     if (!bootstrapInitialScroll && (scrollingTo || state.didFinishInitialScroll)) {
+       const currentOffset = scrollingTo ? (_b = scrollingTo.targetOffset) != null ? _b : scrollingTo.offset : getObservedBootstrapInitialScrollOffset(state);
+@@ -3442,7 +3460,7 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+     }
+   }
+ }
+-function evaluateBootstrapInitialScroll(ctx) {
++function evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout) {
+   var _a3, _b;
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+@@ -3492,6 +3510,14 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    if (didMeasureEstimatedLayout) {
++      bootstrapInitialScroll.measuredViewportPass = {
++        target: initialScroll,
++        offset: resolvedOffset,
++        epoch: peek$(ctx, "containerLayoutEpoch"),
++        contentSize: getContentSize(ctx)
++      };
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -5023,6 +5049,15 @@ function calculateItemsInView(ctx, params = {}) {
+       state.previousIndexByKey = indexByKey;
+     }
+     totalSize = getContentSize(ctx, includeContentContainerMinSize);
++    if (suppressInitialScrollSideEffects && initialScroll) {
++      // The position pass can revise every preceding estimate. Assign containers in the
++      // coordinates of the newly resolved target, just as readiness validation will.
++      const currentTarget = resolveInitialScrollOffset(ctx, initialScroll);
++      if (Math.abs(currentTarget - nativeScrollState) > 1) {
++        updateScroll2(currentTarget);
++        updateScrollRange();
++      }
++    }
+     if (positionRecalculationStartIndex !== void 0) {
+       state.positionRecalculationStartIndex = void 0;
+     }
+@@ -5334,7 +5369,7 @@ function calculateItemsInView(ctx, params = {}) {
+       return;
+     }
+     if (suppressInitialScrollSideEffects) {
+-      evaluateBootstrapInitialScroll(ctx);
++      evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout);
+       return;
+     }
+     maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+@@ -7329,23 +7364,23 @@ function doInitialAllocateContainers(ctx) {
+   const hasContainers = peek$(ctx, "numContainers");
+   if (scrollLength > 0 && data.length > 0 && !hasContainers) {
+     let averageItemSize;
+-    if (getFixedItemSize) {
++    if (getFixedItemSize || state.props.getEstimatedItemSize) {
+       let totalSize = 0;
+       const num = Math.min(20, data.length);
+       for (let i = 0; i < num; i++) {
+         const item = data[i];
+         if (item !== void 0) {
+           const itemType = (_a3 = getItemType == null ? void 0 : getItemType(item, i)) != null ? _a3 : "";
+-          totalSize += ((_b = getFixedItemSize(item, i, itemType)) != null ? _b : estimatedItemSize) + ctx.scrollAxisGap;
++          totalSize += (getFixedItemSize?.(item, i, itemType) ?? state.props.getEstimatedItemSize?.(item, i) ?? estimatedItemSize) + ctx.scrollAxisGap;
+         }
+       }
+       averageItemSize = totalSize / num;
+     } else {
+       averageItemSize = estimatedItemSize + ctx.scrollAxisGap;
+     }
+-    const numContainers = Math.max(
+-      1,
+-      Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns)
++    const numContainers = Math.min(
++      data.length,
++      Math.max(1, Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns))
+     );
+     for (let i = 0; i < numContainers; i++) {
+       set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
+@@ -8267,7 +8302,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -50,11 +445,179 @@ index 8aae009e1fcd890150e5f216c488ef8ee1747940..65330874626f55b3acb98e40dff999d6
        elementAtIndex: (index) => {
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -8646,6 +8684,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     estimatedItemSize = 100,
+     estimatedListSize,
+     extraData,
++    getEstimatedItemSize,
+     getFixedItemSize,
+     getItemType,
+     horizontal,
+@@ -8707,6 +8746,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+   const animatedPropsInternal = props.animatedPropsInternal;
+   const {
+     anchoredEndSpaceOwnerInternal,
++    getInitialContentInsetInternal,
+     contentExtentComponentInternal,
+     positionComponentInternal,
+     stickyPositionComponentInternal,
+@@ -8817,7 +8857,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+         containerItemGenerations: [],
+         containerItemKeys: /* @__PURE__ */ new Map(),
+         containerItemMetadata: /* @__PURE__ */ new Map(),
+-        contentInsetOverride: void 0,
++        contentInsetOverride: getInitialContentInsetInternal?.(),
+         dataChangeEpoch: 0,
+         dataChangeNeedsScrollUpdate: false,
+         didColumnsChange: false,
+@@ -8946,6 +8986,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     dataVersion,
+     drawDistance,
+     estimatedItemSize,
++    getEstimatedItemSize: useWrapIfItem(getEstimatedItemSize),
+     getFixedItemSize: useWrapIfItem(getFixedItemSize),
+     getItemType: useWrapIfItem(getItemType),
+     hasExternalScroll,
+@@ -9169,11 +9210,12 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       const previousScrollLength = state.scrollLength;
+       const previousOtherAxisSize = state.otherAxisSize;
+       const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
++      const previousBootstrap = hadEstimatedInitialLayout ? getBootstrapInitialScrollSession(state) : void 0;
+       handleLayout(ctx, layout, setCanRender);
+       maybeUpdateAnchoredEndSpace(ctx);
+       const didLayoutAffectBootstrapTarget = previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
+       if (usesBootstrapInitialScroll && (hadEstimatedInitialLayout && !state.hasEstimatedInitialLayout || !fromLayoutEffect && didLayoutAffectBootstrapTarget)) {
+-        handleBootstrapInitialScrollLayoutChange(ctx);
++        handleBootstrapInitialScrollLayoutChange(ctx, didLayoutAffectBootstrapTarget ? void 0 : previousBootstrap);
+       }
+       if (usesBootstrapInitialScroll) {
+         return;
+diff --git a/react-native.web.d.ts b/react-native.web.d.ts
+index b639519650112548ee2f1e526d0b3f474ff49e84..cf67554f8f31cfff543e413e56615114353cb24e 100644
+--- a/react-native.web.d.ts
++++ b/react-native.web.d.ts
+@@ -216,6 +216,8 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+      * @default undefined
+      */
+     estimatedItemSize?: number;
++    /** Initial estimate for an individual item. Measured and fixed sizes take precedence. */
++    getEstimatedItemSize?: (item: ItemT, index: number) => number | undefined;
+     /**
+      * Estimated size of the ScrollView in pixels, a hint for the first render to improve performance
+      * @default undefined
 diff --git a/react-native.web.js b/react-native.web.js
-index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..43db6848f3303fe6628e2402ce6d7df6c1b06c53 100644
+index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..94819d1f9868fbb7077609f6bd7e57083c93eb86 100644
 --- a/react-native.web.js
 +++ b/react-native.web.js
-@@ -9024,7 +9024,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -707,6 +707,13 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   if (preferCachedSize && renderedSize !== void 0) {
+     return renderedSize;
+   }
++  // An estimate for this exact item takes precedence over a sample from other rows of its type.
++  const explicitEstimate = state.props.getEstimatedItemSize?.(data, index);
++  if (explicitEstimate !== undefined) {
++    size = explicitEstimate + ctx.scrollAxisGap;
++    setSize(ctx, key, size, notifyTotalSize);
++    return size;
++  }
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+@@ -3227,6 +3234,7 @@ function rearmBootstrapInitialScroll(ctx, options) {
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (bootstrapInitialScroll) {
++    bootstrapInitialScroll.measuredViewportPass = void 0;
+     bootstrapInitialScroll.passCount = 0;
+     bootstrapInitialScroll.previousResolvedOffset = void 0;
+     bootstrapInitialScroll.scroll = options.scroll;
+@@ -3488,13 +3496,22 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+     }
+   }
+ }
+-function handleBootstrapInitialScrollLayoutChange(ctx) {
++function handleBootstrapInitialScrollLayoutChange(ctx, previousBootstrap) {
+   var _a3, _b;
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
++    const pass = previousBootstrap && previousBootstrap === bootstrapInitialScroll && previousBootstrap.measuredViewportPass;
++    if (pass && pass.target === initialScroll && pass.offset === resolvedOffset &&
++        bootstrapInitialScroll.previousResolvedOffset === resolvedOffset && bootstrapInitialScroll.passCount === 1 &&
++        pass.epoch === peek$(ctx, "containerLayoutEpoch") && pass.contentSize === getContentSize(ctx)) {
++      // The measured first pass already queued its normal second validation.
++      bootstrapInitialScroll.measuredViewportPass = void 0;
++      ensureBootstrapInitialScrollFrameTicker(ctx);
++      return;
++    }
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+     if (!bootstrapInitialScroll && (scrollingTo || state.didFinishInitialScroll)) {
+       const currentOffset = scrollingTo ? (_b = scrollingTo.targetOffset) != null ? _b : scrollingTo.offset : getObservedBootstrapInitialScrollOffset(state);
+@@ -3522,7 +3539,7 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+     }
+   }
+ }
+-function evaluateBootstrapInitialScroll(ctx) {
++function evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout) {
+   var _a3, _b;
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+@@ -3572,6 +3589,14 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    if (didMeasureEstimatedLayout) {
++      bootstrapInitialScroll.measuredViewportPass = {
++        target: initialScroll,
++        offset: resolvedOffset,
++        epoch: peek$(ctx, "containerLayoutEpoch"),
++        contentSize: getContentSize(ctx)
++      };
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -5492,7 +5517,7 @@ function calculateItemsInView(ctx, params = {}) {
+       return;
+     }
+     if (suppressInitialScrollSideEffects) {
+-      evaluateBootstrapInitialScroll(ctx);
++      evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout);
+       return;
+     }
+     maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+@@ -8220,23 +8245,23 @@ function doInitialAllocateContainers(ctx) {
+   const hasContainers = peek$(ctx, "numContainers");
+   if (scrollLength > 0 && data.length > 0 && !hasContainers) {
+     let averageItemSize;
+-    if (getFixedItemSize) {
++    if (getFixedItemSize || state.props.getEstimatedItemSize) {
+       let totalSize = 0;
+       const num = Math.min(20, data.length);
+       for (let i = 0; i < num; i++) {
+         const item = data[i];
+         if (item !== void 0) {
+           const itemType = (_a3 = getItemType == null ? void 0 : getItemType(item, i)) != null ? _a3 : "";
+-          totalSize += ((_b = getFixedItemSize(item, i, itemType)) != null ? _b : estimatedItemSize) + ctx.scrollAxisGap;
++          totalSize += (getFixedItemSize?.(item, i, itemType) ?? state.props.getEstimatedItemSize?.(item, i) ?? estimatedItemSize) + ctx.scrollAxisGap;
+         }
+       }
+       averageItemSize = totalSize / num;
+     } else {
+       averageItemSize = estimatedItemSize + ctx.scrollAxisGap;
+     }
+-    const numContainers = Math.max(
+-      1,
+-      Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns)
++    const numContainers = Math.min(
++      data.length,
++      Math.max(1, Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns))
+     );
+     for (let i = 0; i < numContainers; i++) {
+       set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
+@@ -9024,7 +9049,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -66,11 +629,149 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..43db6848f3303fe6628e2402ce6d7df6
        elementAtIndex: (index) => {
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -9402,6 +9430,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     estimatedItemSize = 100,
+     estimatedListSize,
+     extraData,
++    getEstimatedItemSize,
+     getFixedItemSize,
+     getItemType,
+     horizontal,
+@@ -9702,6 +9731,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     dataVersion,
+     drawDistance,
+     estimatedItemSize,
++    getEstimatedItemSize: useWrapIfItem(getEstimatedItemSize),
+     getFixedItemSize: useWrapIfItem(getFixedItemSize),
+     getItemType: useWrapIfItem(getItemType),
+     hasExternalScroll,
+@@ -9919,11 +9949,12 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       const previousScrollLength = state.scrollLength;
+       const previousOtherAxisSize = state.otherAxisSize;
+       const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
++      const previousBootstrap = hadEstimatedInitialLayout ? getBootstrapInitialScrollSession(state) : void 0;
+       handleLayout(ctx, layout, setCanRender);
+       maybeUpdateAnchoredEndSpace(ctx);
+       const didLayoutAffectBootstrapTarget = previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
+       if (usesBootstrapInitialScroll && (hadEstimatedInitialLayout && !state.hasEstimatedInitialLayout || !fromLayoutEffect && didLayoutAffectBootstrapTarget)) {
+-        handleBootstrapInitialScrollLayoutChange(ctx);
++        handleBootstrapInitialScrollLayoutChange(ctx, didLayoutAffectBootstrapTarget ? void 0 : previousBootstrap);
+       }
+       if (usesBootstrapInitialScroll) {
+         return;
 diff --git a/react-native.web.mjs b/react-native.web.mjs
-index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..590710611f4ceb3b77d84883d2ac196adb3ba5c0 100644
+index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..9c248bcf0612ce240697b277fbc197f53a3adb8d 100644
 --- a/react-native.web.mjs
 +++ b/react-native.web.mjs
-@@ -9003,7 +9003,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -686,6 +686,13 @@ function getItemSize(ctx, key, index, data, useAverageSize, preferCachedSize, no
+   if (preferCachedSize && renderedSize !== void 0) {
+     return renderedSize;
+   }
++  // An estimate for this exact item takes precedence over a sample from other rows of its type.
++  const explicitEstimate = state.props.getEstimatedItemSize?.(data, index);
++  if (explicitEstimate !== undefined) {
++    size = explicitEstimate + ctx.scrollAxisGap;
++    setSize(ctx, key, size, notifyTotalSize);
++    return size;
++  }
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+@@ -3206,6 +3213,7 @@ function rearmBootstrapInitialScroll(ctx, options) {
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (bootstrapInitialScroll) {
++    bootstrapInitialScroll.measuredViewportPass = void 0;
+     bootstrapInitialScroll.passCount = 0;
+     bootstrapInitialScroll.previousResolvedOffset = void 0;
+     bootstrapInitialScroll.scroll = options.scroll;
+@@ -3467,13 +3475,22 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+     }
+   }
+ }
+-function handleBootstrapInitialScrollLayoutChange(ctx) {
++function handleBootstrapInitialScrollLayoutChange(ctx, previousBootstrap) {
+   var _a3, _b;
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
++    const pass = previousBootstrap && previousBootstrap === bootstrapInitialScroll && previousBootstrap.measuredViewportPass;
++    if (pass && pass.target === initialScroll && pass.offset === resolvedOffset &&
++        bootstrapInitialScroll.previousResolvedOffset === resolvedOffset && bootstrapInitialScroll.passCount === 1 &&
++        pass.epoch === peek$(ctx, "containerLayoutEpoch") && pass.contentSize === getContentSize(ctx)) {
++      // The measured first pass already queued its normal second validation.
++      bootstrapInitialScroll.measuredViewportPass = void 0;
++      ensureBootstrapInitialScrollFrameTicker(ctx);
++      return;
++    }
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+     if (!bootstrapInitialScroll && (scrollingTo || state.didFinishInitialScroll)) {
+       const currentOffset = scrollingTo ? (_b = scrollingTo.targetOffset) != null ? _b : scrollingTo.offset : getObservedBootstrapInitialScrollOffset(state);
+@@ -3501,7 +3518,7 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+     }
+   }
+ }
+-function evaluateBootstrapInitialScroll(ctx) {
++function evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout) {
+   var _a3, _b;
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+@@ -3551,6 +3568,14 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    if (didMeasureEstimatedLayout) {
++      bootstrapInitialScroll.measuredViewportPass = {
++        target: initialScroll,
++        offset: resolvedOffset,
++        epoch: peek$(ctx, "containerLayoutEpoch"),
++        contentSize: getContentSize(ctx)
++      };
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -5471,7 +5496,7 @@ function calculateItemsInView(ctx, params = {}) {
+       return;
+     }
+     if (suppressInitialScrollSideEffects) {
+-      evaluateBootstrapInitialScroll(ctx);
++      evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout);
+       return;
+     }
+     maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+@@ -8199,23 +8224,23 @@ function doInitialAllocateContainers(ctx) {
+   const hasContainers = peek$(ctx, "numContainers");
+   if (scrollLength > 0 && data.length > 0 && !hasContainers) {
+     let averageItemSize;
+-    if (getFixedItemSize) {
++    if (getFixedItemSize || state.props.getEstimatedItemSize) {
+       let totalSize = 0;
+       const num = Math.min(20, data.length);
+       for (let i = 0; i < num; i++) {
+         const item = data[i];
+         if (item !== void 0) {
+           const itemType = (_a3 = getItemType == null ? void 0 : getItemType(item, i)) != null ? _a3 : "";
+-          totalSize += ((_b = getFixedItemSize(item, i, itemType)) != null ? _b : estimatedItemSize) + ctx.scrollAxisGap;
++          totalSize += (getFixedItemSize?.(item, i, itemType) ?? state.props.getEstimatedItemSize?.(item, i) ?? estimatedItemSize) + ctx.scrollAxisGap;
+         }
+       }
+       averageItemSize = totalSize / num;
+     } else {
+       averageItemSize = estimatedItemSize + ctx.scrollAxisGap;
+     }
+-    const numContainers = Math.max(
+-      1,
+-      Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns)
++    const numContainers = Math.min(
++      data.length,
++      Math.max(1, Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns))
+     );
+     for (let i = 0; i < numContainers; i++) {
+       set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
+@@ -9003,7 +9028,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -82,11 +783,106 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..590710611f4ceb3b77d84883d2ac196a
        elementAtIndex: (index) => {
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -9381,6 +9409,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     estimatedItemSize = 100,
+     estimatedListSize,
+     extraData,
++    getEstimatedItemSize,
+     getFixedItemSize,
+     getItemType,
+     horizontal,
+@@ -9681,6 +9710,7 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+     dataVersion,
+     drawDistance,
+     estimatedItemSize,
++    getEstimatedItemSize: useWrapIfItem(getEstimatedItemSize),
+     getFixedItemSize: useWrapIfItem(getFixedItemSize),
+     getItemType: useWrapIfItem(getItemType),
+     hasExternalScroll,
+@@ -9898,11 +9928,12 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       const previousScrollLength = state.scrollLength;
+       const previousOtherAxisSize = state.otherAxisSize;
+       const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
++      const previousBootstrap = hadEstimatedInitialLayout ? getBootstrapInitialScrollSession(state) : void 0;
+       handleLayout(ctx, layout, setCanRender);
+       maybeUpdateAnchoredEndSpace(ctx);
+       const didLayoutAffectBootstrapTarget = previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
+       if (usesBootstrapInitialScroll && (hadEstimatedInitialLayout && !state.hasEstimatedInitialLayout || !fromLayoutEffect && didLayoutAffectBootstrapTarget)) {
+-        handleBootstrapInitialScrollLayoutChange(ctx);
++        handleBootstrapInitialScrollLayoutChange(ctx, didLayoutAffectBootstrapTarget ? void 0 : previousBootstrap);
+       }
+       if (usesBootstrapInitialScroll) {
+         return;
 diff --git a/react.js b/react.js
-index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee5981322d28 100644
+index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..ab9486f5a4b9aa176a1003b212a15ed99e7e8b10 100644
 --- a/react.js
 +++ b/react.js
-@@ -6415,7 +6415,8 @@ function useOnLayoutSync({
+@@ -3227,6 +3227,7 @@ function rearmBootstrapInitialScroll(ctx, options) {
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (bootstrapInitialScroll) {
++    bootstrapInitialScroll.measuredViewportPass = void 0;
+     bootstrapInitialScroll.passCount = 0;
+     bootstrapInitialScroll.previousResolvedOffset = void 0;
+     bootstrapInitialScroll.scroll = options.scroll;
+@@ -3488,13 +3489,22 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+     }
+   }
+ }
+-function handleBootstrapInitialScrollLayoutChange(ctx) {
++function handleBootstrapInitialScrollLayoutChange(ctx, previousBootstrap) {
+   var _a3, _b;
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
++    const pass = previousBootstrap && previousBootstrap === bootstrapInitialScroll && previousBootstrap.measuredViewportPass;
++    if (pass && pass.target === initialScroll && pass.offset === resolvedOffset &&
++        bootstrapInitialScroll.previousResolvedOffset === resolvedOffset && bootstrapInitialScroll.passCount === 1 &&
++        pass.epoch === peek$(ctx, "containerLayoutEpoch") && pass.contentSize === getContentSize(ctx)) {
++      // The measured first pass already queued its normal second validation.
++      bootstrapInitialScroll.measuredViewportPass = void 0;
++      ensureBootstrapInitialScrollFrameTicker(ctx);
++      return;
++    }
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+     if (!bootstrapInitialScroll && (scrollingTo || state.didFinishInitialScroll)) {
+       const currentOffset = scrollingTo ? (_b = scrollingTo.targetOffset) != null ? _b : scrollingTo.offset : getObservedBootstrapInitialScrollOffset(state);
+@@ -3522,7 +3532,7 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+     }
+   }
+ }
+-function evaluateBootstrapInitialScroll(ctx) {
++function evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout) {
+   var _a3, _b;
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+@@ -3572,6 +3582,14 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    if (didMeasureEstimatedLayout) {
++      bootstrapInitialScroll.measuredViewportPass = {
++        target: initialScroll,
++        offset: resolvedOffset,
++        epoch: peek$(ctx, "containerLayoutEpoch"),
++        contentSize: getContentSize(ctx)
++      };
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -5492,7 +5510,7 @@ function calculateItemsInView(ctx, params = {}) {
+       return;
+     }
+     if (suppressInitialScrollSideEffects) {
+-      evaluateBootstrapInitialScroll(ctx);
++      evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout);
+       return;
+     }
+     maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+@@ -6415,7 +6433,8 @@ function useOnLayoutSync({
    onLayoutProp,
    onLayoutChange,
    webLayoutResync,
@@ -96,7 +892,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
  }, deps) {
    const callbacks = useLatestRef({ onLayoutChange, onLayoutProp, webLayoutResync });
    const onExternalLayout = React3.useCallback(
-@@ -6448,7 +6449,7 @@ function useOnLayoutSync({
+@@ -6448,7 +6467,7 @@ function useOnLayoutSync({
        emit(toLayout(rect), true);
        prevRect = rect;
      }
@@ -105,7 +901,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
        var _a4, _b2, _c;
        const target = entry.target instanceof HTMLElement ? entry.target : void 0;
        const borderBoxSize = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
-@@ -6466,7 +6467,30 @@ function useOnLayoutSync({
+@@ -6466,7 +6485,30 @@ function useOnLayoutSync({
          emit(toLayout(rectObserved), false);
        }
      });
@@ -137,7 +933,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    return webExternalScroll ? { onLayout: onExternalLayout } : {};
  }
  function toLayout(rect) {
-@@ -7842,10 +7866,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
+@@ -7842,10 +7884,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
      [mapPropsRef, renderComponentRef]
    );
  }
@@ -150,7 +946,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    return /* @__PURE__ */ React3__namespace.createElement("div", { ...rest, ref }, children);
  };
  var subscribeScreenReader = () => () => {
-@@ -7922,6 +7946,16 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7922,6 +7964,16 @@ var ListComponent = typedMemo(function ListComponent2({
    );
    const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
    const SnapOrScroll = snapToIndices ? SnapWrapper : ScrollComponent;
@@ -167,7 +963,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    const updateFooterSize = React3.useCallback(
      (size, afterSizeUpdate) => {
        var _a4;
-@@ -7976,7 +8010,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7976,7 +8028,7 @@ var ListComponent = typedMemo(function ListComponent2({
      },
      [horizontal, onLayoutFooter, updateFooterSize]
    );
@@ -176,7 +972,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
    const renderRows = canRender && !ListEmptyComponent;
    const extentFooter = void 0;
    return /* @__PURE__ */ React3__namespace.createElement(
-@@ -8000,7 +8034,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -8000,7 +8052,7 @@ var ListComponent = typedMemo(function ListComponent2({
        style: autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style
      },
      Platform.OS !== "web",
@@ -185,7 +981,20 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
      ListEmptyComponent && getComponent(ListEmptyComponent),
      shouldRenderAlignItemsAtEndSpacer && /* @__PURE__ */ React3__namespace.createElement(AlignItemsAtEndSpacer, { horizontal }),
      (renderRows || extentFooter) && /* @__PURE__ */ React3__namespace.createElement(
-@@ -8909,7 +8943,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -8234,9 +8286,9 @@ function doInitialAllocateContainers(ctx) {
+     } else {
+       averageItemSize = estimatedItemSize + ctx.scrollAxisGap;
+     }
+-    const numContainers = Math.max(
+-      1,
+-      Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns)
++    const numContainers = Math.min(
++      data.length,
++      Math.max(1, Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns))
+     );
+     for (let i = 0; i < numContainers; i++) {
+       set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
+@@ -8909,7 +8961,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
          runScrollRequest(
            pendingScroll.token,
            state.pendingScrollResolve,
@@ -199,7 +1008,7 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
            () => isScrollToIndexReady(state.props.data.length - 1, true)
          );
        }
-@@ -9024,7 +9063,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -9024,7 +9081,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -211,11 +1020,90 @@ index ca0217afce6086dcd0bb6d50492abd7a624cd2ae..05a943fa9e56cfcdfbba8e89fc37ee59
        elementAtIndex: (index) => {
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -9919,11 +9979,12 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       const previousScrollLength = state.scrollLength;
+       const previousOtherAxisSize = state.otherAxisSize;
+       const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
++      const previousBootstrap = hadEstimatedInitialLayout ? getBootstrapInitialScrollSession(state) : void 0;
+       handleLayout(ctx, layout, setCanRender);
+       maybeUpdateAnchoredEndSpace(ctx);
+       const didLayoutAffectBootstrapTarget = previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
+       if (usesBootstrapInitialScroll && (hadEstimatedInitialLayout && !state.hasEstimatedInitialLayout || !fromLayoutEffect && didLayoutAffectBootstrapTarget)) {
+-        handleBootstrapInitialScrollLayoutChange(ctx);
++        handleBootstrapInitialScrollLayoutChange(ctx, didLayoutAffectBootstrapTarget ? void 0 : previousBootstrap);
+       }
+       if (usesBootstrapInitialScroll) {
+         return;
 diff --git a/react.mjs b/react.mjs
-index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc533c597599 100644
+index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..774ff95dab570d6721d1e115b36e5d38698b587f 100644
 --- a/react.mjs
 +++ b/react.mjs
-@@ -6394,7 +6394,8 @@ function useOnLayoutSync({
+@@ -3206,6 +3206,7 @@ function rearmBootstrapInitialScroll(ctx, options) {
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (bootstrapInitialScroll) {
++    bootstrapInitialScroll.measuredViewportPass = void 0;
+     bootstrapInitialScroll.passCount = 0;
+     bootstrapInitialScroll.previousResolvedOffset = void 0;
+     bootstrapInitialScroll.scroll = options.scroll;
+@@ -3467,13 +3468,22 @@ function handleBootstrapInitialScrollFooterLayout(ctx, options) {
+     }
+   }
+ }
+-function handleBootstrapInitialScrollLayoutChange(ctx) {
++function handleBootstrapInitialScrollLayoutChange(ctx, previousBootstrap) {
+   var _a3, _b;
+   const state = ctx.state;
+   const initialScroll = state.initialScroll;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+   if (initialScroll && state.props.data.length > 0 && !isOffsetInitialScrollSession(state) && (bootstrapInitialScroll || initialScroll.viewPosition === 1)) {
+     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
++    const pass = previousBootstrap && previousBootstrap === bootstrapInitialScroll && previousBootstrap.measuredViewportPass;
++    if (pass && pass.target === initialScroll && pass.offset === resolvedOffset &&
++        bootstrapInitialScroll.previousResolvedOffset === resolvedOffset && bootstrapInitialScroll.passCount === 1 &&
++        pass.epoch === peek$(ctx, "containerLayoutEpoch") && pass.contentSize === getContentSize(ctx)) {
++      // The measured first pass already queued its normal second validation.
++      bootstrapInitialScroll.measuredViewportPass = void 0;
++      ensureBootstrapInitialScrollFrameTicker(ctx);
++      return;
++    }
+     const scrollingTo = ((_a3 = state.scrollingTo) == null ? void 0 : _a3.isInitialScroll) ? state.scrollingTo : void 0;
+     if (!bootstrapInitialScroll && (scrollingTo || state.didFinishInitialScroll)) {
+       const currentOffset = scrollingTo ? (_b = scrollingTo.targetOffset) != null ? _b : scrollingTo.offset : getObservedBootstrapInitialScrollOffset(state);
+@@ -3501,7 +3511,7 @@ function handleBootstrapInitialScrollLayoutChange(ctx) {
+     }
+   }
+ }
+-function evaluateBootstrapInitialScroll(ctx) {
++function evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout) {
+   var _a3, _b;
+   const state = ctx.state;
+   const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+@@ -3551,6 +3561,14 @@ function evaluateBootstrapInitialScroll(ctx) {
+   }
+   const didRevealSettle = previousResolvedOffset !== void 0 && Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON && doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
+   if (!didRevealSettle) {
++    if (didMeasureEstimatedLayout) {
++      bootstrapInitialScroll.measuredViewportPass = {
++        target: initialScroll,
++        offset: resolvedOffset,
++        epoch: peek$(ctx, "containerLayoutEpoch"),
++        contentSize: getContentSize(ctx)
++      };
++    }
+     queueBootstrapInitialScrollReevaluation(state);
+     return;
+   }
+@@ -5471,7 +5489,7 @@ function calculateItemsInView(ctx, params = {}) {
+       return;
+     }
+     if (suppressInitialScrollSideEffects) {
+-      evaluateBootstrapInitialScroll(ctx);
++      evaluateBootstrapInitialScroll(ctx, didMeasureEstimatedLayout);
+       return;
+     }
+     maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+@@ -6394,7 +6412,8 @@ function useOnLayoutSync({
    onLayoutProp,
    onLayoutChange,
    webLayoutResync,
@@ -225,7 +1113,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
  }, deps) {
    const callbacks = useLatestRef({ onLayoutChange, onLayoutProp, webLayoutResync });
    const onExternalLayout = useCallback(
-@@ -6427,7 +6428,7 @@ function useOnLayoutSync({
+@@ -6427,7 +6446,7 @@ function useOnLayoutSync({
        emit(toLayout(rect), true);
        prevRect = rect;
      }
@@ -234,7 +1122,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
        var _a4, _b2, _c;
        const target = entry.target instanceof HTMLElement ? entry.target : void 0;
        const borderBoxSize = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
-@@ -6445,7 +6446,30 @@ function useOnLayoutSync({
+@@ -6445,7 +6464,30 @@ function useOnLayoutSync({
          emit(toLayout(rectObserved), false);
        }
      });
@@ -266,7 +1154,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    return webExternalScroll ? { onLayout: onExternalLayout } : {};
  }
  function toLayout(rect) {
-@@ -7821,10 +7845,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
+@@ -7821,10 +7863,10 @@ function useStableRenderComponent(renderComponent, mapProps) {
      [mapPropsRef, renderComponentRef]
    );
  }
@@ -279,7 +1167,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    return /* @__PURE__ */ React3.createElement("div", { ...rest, ref }, children);
  };
  var subscribeScreenReader = () => () => {
-@@ -7901,6 +7925,16 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7901,6 +7943,16 @@ var ListComponent = typedMemo(function ListComponent2({
    );
    const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
    const SnapOrScroll = snapToIndices ? SnapWrapper : ScrollComponent;
@@ -296,7 +1184,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    const updateFooterSize = useCallback(
      (size, afterSizeUpdate) => {
        var _a4;
-@@ -7955,7 +7989,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7955,7 +8007,7 @@ var ListComponent = typedMemo(function ListComponent2({
      },
      [horizontal, onLayoutFooter, updateFooterSize]
    );
@@ -305,7 +1193,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
    const renderRows = canRender && !ListEmptyComponent;
    const extentFooter = void 0;
    return /* @__PURE__ */ React3.createElement(
-@@ -7979,7 +8013,7 @@ var ListComponent = typedMemo(function ListComponent2({
+@@ -7979,7 +8031,7 @@ var ListComponent = typedMemo(function ListComponent2({
        style: autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style
      },
      Platform.OS !== "web",
@@ -314,7 +1202,20 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
      ListEmptyComponent && getComponent(ListEmptyComponent),
      shouldRenderAlignItemsAtEndSpacer && /* @__PURE__ */ React3.createElement(AlignItemsAtEndSpacer, { horizontal }),
      (renderRows || extentFooter) && /* @__PURE__ */ React3.createElement(
-@@ -8888,7 +8922,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -8213,9 +8265,9 @@ function doInitialAllocateContainers(ctx) {
+     } else {
+       averageItemSize = estimatedItemSize + ctx.scrollAxisGap;
+     }
+-    const numContainers = Math.max(
+-      1,
+-      Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns)
++    const numContainers = Math.min(
++      data.length,
++      Math.max(1, Math.ceil((scrollLength + drawDistance * 2) / averageItemSize * numColumns))
+     );
+     for (let i = 0; i < numContainers; i++) {
+       set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
+@@ -8888,7 +8940,12 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
          runScrollRequest(
            pendingScroll.token,
            state.pendingScrollResolve,
@@ -328,7 +1229,7 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
            () => isScrollToIndexReady(state.props.data.length - 1, true)
          );
        }
-@@ -9003,7 +9042,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -9003,7 +9060,10 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
        contentLength: getContentSize(ctx),
        data: state.props.data,
        dataKey: state.props.dataKey,
@@ -340,3 +1241,30 @@ index 801cd3d7ab65c0abe63f7ceedac69a524d283fe8..a1c3fac58ca702836252bf774e8ccc53
        elementAtIndex: (index) => {
          var _a3;
          return (_a3 = ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))) == null ? void 0 : _a3.current;
+@@ -9898,11 +9958,12 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+       const previousScrollLength = state.scrollLength;
+       const previousOtherAxisSize = state.otherAxisSize;
+       const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
++      const previousBootstrap = hadEstimatedInitialLayout ? getBootstrapInitialScrollSession(state) : void 0;
+       handleLayout(ctx, layout, setCanRender);
+       maybeUpdateAnchoredEndSpace(ctx);
+       const didLayoutAffectBootstrapTarget = previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
+       if (usesBootstrapInitialScroll && (hadEstimatedInitialLayout && !state.hasEstimatedInitialLayout || !fromLayoutEffect && didLayoutAffectBootstrapTarget)) {
+-        handleBootstrapInitialScrollLayoutChange(ctx);
++        handleBootstrapInitialScrollLayoutChange(ctx, didLayoutAffectBootstrapTarget ? void 0 : previousBootstrap);
+       }
+       if (usesBootstrapInitialScroll) {
+         return;
+diff --git a/reanimated.d.ts b/reanimated.d.ts
+index 2b2cde9993b19a0c2d407284274957d70f9f388c..e71906fd2bd85919f829e8142cabf4b28bae7732 100644
+--- a/reanimated.d.ts
++++ b/reanimated.d.ts
+@@ -190,6 +190,8 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
+      * @default undefined
+      */
+     estimatedItemSize?: number;
++    /** Initial estimate for an individual item. Measured and fixed sizes take precedence. */
++    getEstimatedItemSize?: (item: ItemT, index: number) => number | undefined;
+     /**
+      * Estimated size of the ScrollView in pixels, a hint for the first render to improve performance
+      * @default undefined

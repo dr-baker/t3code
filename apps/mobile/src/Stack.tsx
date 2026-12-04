@@ -499,6 +499,10 @@ function RootStackLayout(props: {
 
   return (
     <NewTaskFlowProvider
+      hasFlowRoute={
+        draftRoute !== undefined ||
+        props.state.routes.some((route) => route.name.startsWith("NewTask"))
+      }
       active={draftRouteOnTop}
       flowKey={draftRoute === undefined ? undefined : newTaskFlowKey(draftRoute)}
       routeDraftId={routeDraftId}

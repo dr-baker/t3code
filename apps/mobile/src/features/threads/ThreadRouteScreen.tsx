@@ -1,6 +1,9 @@
+import { useRetryEnvironment } from "../connection/useRetryEnvironment";
 import { pendingWorkspaceRecovery } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { WorkspacePreparationRetryButton } from "./thread-work-log";
 import { formatThreadCost } from "@t3tools/client-runtime/state/usage";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { serverEnvironment } from "../../state/server";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -48,13 +51,17 @@ import {
   resolveProjectScripts,
 } from "@t3tools/shared/projectScripts";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { useConnectionsReady } from "../../state/workspace";
+import { useConnectionsReady, useWorkspaceEnvironments } from "../../state/workspace";
 import { useEnvironmentShellReadiness } from "../../state/shell";
 import { restoredNewTaskDraftKey } from "../../state/new-task-draft-key";
 import { clearPendingThreadCreationOutcome } from "../../state/pending-thread-creation";
 import { recoverFailedThreadDraft } from "../../state/recover-failed-thread-draft";
 import { useEnvironmentQuery } from "../../state/query";
-import { dismissGitActionResult, useGitActionProgress } from "../../state/use-vcs-action-state";
+import {
+  dismissGitActionResult,
+  useGitActionProgress,
+  useVcsActionState,
+} from "../../state/use-vcs-action-state";
 import { vcsEnvironment } from "../../state/vcs";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { Platform, Pressable, View } from "react-native";
@@ -70,11 +77,7 @@ import { useThreadShell } from "../../state/entities";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
-import {
-  useRemoteConnections,
-  useRemoteConnectionStatus,
-  useRemoteEnvironmentRuntime,
-} from "../../state/use-remote-environment-registry";
+import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { useKnownTerminalSessions } from "../../state/use-terminal-session";
 import { uuidv4 } from "../../lib/uuid";
 import {
@@ -82,8 +85,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { useSelectedThreadDetailState } from "../../state/use-thread-detail";
-import { useThreadSelection } from "../../state/use-thread-selection";
+import { useThreadSelection, type ThreadSelectionState } from "../../state/use-thread-selection";
 import { GitActionProgressOverlay } from "./GitActionProgressOverlay";
 import {
   buildTerminalMenuSessions,
@@ -100,13 +102,14 @@ import { draftRouteIdentity } from "./thread-route-state";
 import { NewTaskDraftRouteScreen, type NewTaskDraftRouteParams } from "./NewTaskDraftRouteScreen";
 import { GitOverviewSheet } from "./git/GitOverviewSheet";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
-import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-state";
+import { useThreadGitActions } from "../../state/use-selected-thread-git-actions";
+import { vcsActionLabelText } from "@t3tools/client-runtime/state/vcs";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
-import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
+import { useThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
+import { useThreadRouteDetail } from "../../state/use-thread-detail";
 import { threadEnvironment } from "../../state/threads";
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { useProjects } from "../../state/entities";
@@ -144,6 +147,8 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+
+const emptyThreadCostAtom = Atom.make(AsyncResult.initial());
 
 function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
@@ -413,7 +418,7 @@ function UnavailableThreadDraftRedirect(props: { readonly environmentId: Environ
 
 export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
   return (
-    <ThreadScreenHost>
+    <ThreadScreenHost draft={props.route.params?.draft !== undefined}>
       {props.route.params?.draft ? (
         <NewTaskDraftRouteScreen
           key={draftRouteIdentity(props.route.params.draft)}
@@ -430,8 +435,9 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   const gt = useGT();
   useAndroidWorkspaceBack();
   const connectionsReady = useConnectionsReady();
-  const { connectedEnvironments, connectionState } = useRemoteConnectionStatus();
-  const { selectedThread } = useThreadSelection();
+  const connectedEnvironments = useWorkspaceEnvironments();
+  const selection = useThreadSelection();
+  const { selectedThread, selectedThreadDetailRef } = selection;
   const params = props.route.params ?? {};
   const environmentIdRaw = firstRouteParam(params.environmentId);
   const threadIdRaw = firstRouteParam(params.threadId);
@@ -440,12 +446,10 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     (environment) => environment.environmentId === environmentId,
   );
   const routeEnvironmentRuntime = useRemoteEnvironmentRuntime(environmentId);
-  const routeEnvironmentShellState = useEnvironmentShellReadiness(environmentId);
-  const { onReconnectEnvironment } = useRemoteConnections();
+  const onReconnectEnvironment = useRetryEnvironment();
   const navigation = useNavigation();
   const routeName = useRoute().name;
-  const routeConnectionState =
-    routeEnvironmentRuntime?.connectionState ?? (environmentId ? "available" : connectionState);
+  const routeConnectionState = routeEnvironmentRuntime?.connectionState ?? "available";
   const routeThreadKey =
     environmentId !== null && threadIdRaw !== null
       ? scopedThreadKey(environmentId, ThreadId.make(threadIdRaw))
@@ -454,7 +458,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     selectedThread === null
       ? null
       : scopedThreadKey(selectedThread.environmentId, selectedThread.id);
-  const selectedThreadDetailState = useSelectedThreadDetailState();
+  const selectedThreadDetailState = useThreadRouteDetail(selectedThreadDetailRef);
   const detailError = selectedThreadDetailState.error;
   const [errorBeforeConnected, setErrorBeforeConnected] = useState(() =>
     routeConnectionState === "connected" ? Option.none<string>() : detailError,
@@ -464,7 +468,12 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const routeThreadShown = selectedThread !== null && selectedThreadKey === routeThreadKey;
-  const [shownThreadKey, setShownThreadKey] = useState<string | null>(null);
+  const routeEnvironmentShellState = useEnvironmentShellReadiness(
+    routeThreadShown ? null : environmentId,
+  );
+  const [shownThreadKey, setShownThreadKey] = useState<string | null>(
+    routeThreadShown ? routeThreadKey : null,
+  );
   // The screen is reused across threads, so a thread shown on an earlier visit doesn't count.
   const nextShownThreadKey =
     routeThreadShown || shownThreadKey === routeThreadKey ? routeThreadKey : null;
@@ -517,7 +526,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
 
   if (routeThreadShown) {
     if (selectedThread.source.pendingWorkspacePreparation) {
-      const recovery = pendingWorkspaceRecovery(Option.getOrNull(selectedThreadDetailState.data));
+      const recovery = pendingWorkspaceRecovery(selectedThreadDetailState.projection);
       return withInspectorHeader(
         recovery ? (
           <ThreadRouteMessage
@@ -553,7 +562,13 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     // ThreadRouteContent draws its own inspector header so it can show the sync status.
     return (
       <InspectorHeaderShownContext value={props.inspectorPresentation !== undefined}>
-        <ThreadRouteContent {...props} selectedThreadDetailState={selectedThreadDetailState} />
+        <ThreadRouteContent
+          {...props}
+          selection={selection}
+          canOperateThread={canOperate}
+          onReconnectEnvironment={onReconnectEnvironment}
+          selectedThreadDetailState={selectedThreadDetailState}
+        />
       </InspectorHeaderShownContext>
     );
   }
@@ -623,26 +638,24 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
 
 function ThreadRouteContent(
   props: ThreadRouteScreenProps & {
-    readonly selectedThreadDetailState: ReturnType<typeof useSelectedThreadDetailState>;
+    readonly selection: ThreadSelectionState;
+    readonly canOperateThread: boolean;
+    readonly onReconnectEnvironment: ReturnType<typeof useRetryEnvironment>;
+    readonly selectedThreadDetailState: ReturnType<typeof useThreadRouteDetail>;
   },
 ) {
   const gt = useGT();
   const m = useMessages();
   const { layout, showInspector, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
-  const { connectionState } = useRemoteConnectionStatus();
-  const { onReconnectEnvironment } = useRemoteConnections();
+  const { canOperateThread, onReconnectEnvironment } = props;
   const {
     selectedThread,
     selectedThreadCreation,
     selectedThreadDetailRef,
     selectedThreadProject,
     selectedEnvironmentConnection,
-  } = useThreadSelection();
+  } = props.selection;
   useRememberThreadProject(selectedThreadProject);
-  const canOperateThread = useEnvironmentScope(
-    selectedThread?.environmentId ?? null,
-    AuthOrchestrationOperateScope,
-  );
   const canReadTerminal = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthTerminalReadScope,
@@ -652,13 +665,17 @@ function ThreadRouteContent(
     AuthTerminalOperateScope,
   );
   const selectedThreadDetailState = props.selectedThreadDetailState;
-  const selectedThreadDetail = Option.getOrNull(selectedThreadDetailState.data);
-  const { selectedThreadCwd } = useSelectedThreadWorktree();
+  const selectedThreadDetail = selectedThreadDetailState.projection;
+  const worktree = useThreadWorktree(props.selection);
+  const { selectedThreadCwd } = worktree;
   const startSideChat = useStartSideChat();
-  const composer = useThreadComposerState({ startSideChat });
-  const gitState = useSelectedThreadGitState();
-  const gitActions = useSelectedThreadGitActions();
-  const requests = useSelectedThreadRequests();
+  const composer = useThreadComposerState(props.selection, { startSideChat });
+  const gitActionState = useVcsActionState({
+    environmentId: selectedThread?.environmentId ?? null,
+    cwd: selectedThreadCwd,
+  });
+  const gitActions = useThreadGitActions(props.selection, worktree);
+  const requests = useSelectedThreadRequests(props.selection);
   useThreadStatusAnnouncements({
     threadKey:
       selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
@@ -793,9 +810,8 @@ function ThreadRouteContent(
   useEffect(() => {
     if (previewTarget) revealPreview();
   }, [previewTarget]);
-  const routeEnvironmentRuntime = useRemoteEnvironmentRuntime(environmentId);
-  const routeConnectionState =
-    routeEnvironmentRuntime?.connectionState ?? (environmentId ? "available" : connectionState);
+  const routeEnvironmentRuntime = props.selection.selectedEnvironmentRuntime;
+  const routeConnectionState = routeEnvironmentRuntime?.connectionState ?? "available";
   const routeConnectionError = routeEnvironmentRuntime
     ? runtimeConnectionErrorText(routeEnvironmentRuntime, m)
     : null;
@@ -816,16 +832,17 @@ function ThreadRouteContent(
       : scopeThreadRef(delegatedFrom.environmentId, delegatedFrom.threadId);
   // The title it had at delegation, until this client sees the parent itself.
   const delegatedFromThread = useThreadShell(delegatedFromRef);
-  const threadCost = useEnvironmentQuery(
+  const threadCostLabel = useAtomValue(
     selectedThreadDetailRef
       ? serverEnvironment.threadCost({
           environmentId: selectedThreadDetailRef.environmentId,
           input: { threadId: selectedThreadDetailRef.threadId },
         })
-      : null,
+      : emptyThreadCostAtom,
+    (result) => formatThreadCost(AsyncResult.getOrElse(result, () => null)),
   );
   const headerSubtitle = [
-    formatThreadCost(threadCost.data),
+    threadCostLabel,
     selectedThreadProject?.title ?? null,
     selectedEnvironmentConnection?.environmentLabel ?? null,
     // A linked environment's delegated task names its parent; other linked work its origin.
@@ -1111,7 +1128,7 @@ function ThreadRouteContent(
     currentBranch: selectedThread?.branch ?? null,
     tracksRepositories: (selectedThreadProject?.trackedFolders?.length ?? 0) > 0,
     gitStatus: gitStatus.data,
-    gitOperationLabel: gitState.gitOperationLabel,
+    gitOperationLabel: vcsActionLabelText(gitActionState, m),
     canOpenTerminal:
       Boolean(selectedThreadProject?.workspaceRoot) && (canReadTerminal || canOperateTerminal),
     canOperateTerminal,
@@ -1442,7 +1459,6 @@ function ThreadRouteContent(
         offersSideChat={composer.sideChatUnavailableReason === null}
         onSendCommand={composer.onSendCommand}
         onReconnectEnvironment={handleReconnectEnvironment}
-        canSwitchThreadProvider={composer.canSwitchThreadProvider}
         onRespondToApproval={requests.onRespondToApproval}
         onSelectUserInputOption={requests.onSelectUserInputOption}
         onChangeUserInputCustomAnswer={requests.onChangeUserInputCustomAnswer}

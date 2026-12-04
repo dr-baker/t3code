@@ -120,29 +120,21 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
   const routeParams = params ?? {};
   const routeEnvironmentId = firstRouteParam(routeParams.environmentId);
   const routeThreadId = firstRouteParam(routeParams.threadId);
-  // Retain the last complete thread ref while closing routes drop params.
-  const [lastRouteThreadRef, setLastRouteThreadRef] = useState<ScopedThreadRef | null>(null);
-  if (
-    routeEnvironmentId !== null &&
-    routeThreadId !== null &&
-    (lastRouteThreadRef?.environmentId !== routeEnvironmentId ||
-      lastRouteThreadRef.threadId !== routeThreadId)
-  ) {
-    setLastRouteThreadRef({
-      environmentId: EnvironmentId.make(routeEnvironmentId),
-      threadId: ThreadId.make(routeThreadId),
-    });
-  }
-  const selectedThreadRef =
+  const routeRef =
     routeEnvironmentId !== null && routeThreadId !== null
-      ? lastRouteThreadRef?.environmentId === routeEnvironmentId &&
-        lastRouteThreadRef.threadId === routeThreadId
-        ? lastRouteThreadRef
-        : {
-            environmentId: EnvironmentId.make(routeEnvironmentId),
-            threadId: ThreadId.make(routeThreadId),
-          }
-      : lastRouteThreadRef;
+      ? {
+          environmentId: EnvironmentId.make(routeEnvironmentId),
+          threadId: ThreadId.make(routeThreadId),
+        }
+      : null;
+  // Retain the last complete thread ref while closing routes drop params.
+  const [lastRouteThreadRef, setLastRouteThreadRef] = useState<ScopedThreadRef | null>(routeRef);
+  const routeChanged =
+    routeRef !== null &&
+    (lastRouteThreadRef?.environmentId !== routeRef.environmentId ||
+      lastRouteThreadRef.threadId !== routeRef.threadId);
+  const selectedThreadRef = routeChanged ? routeRef : lastRouteThreadRef;
+  if (routeChanged) setLastRouteThreadRef(routeRef);
   const selectedThreadShell = useQuietThreadShell(selectedThreadRef);
   const selectedThreadKey =
     selectedThreadRef === null
@@ -211,7 +203,7 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
   };
 }
 
-type ThreadSelectionState = ReturnType<typeof useResolvedThreadSelection>;
+export type ThreadSelectionState = ReturnType<typeof useResolvedThreadSelection>;
 
 export function useThreadSelection(): ThreadSelectionState {
   const route = useRoute<RouteProp<Record<string, ThreadSelectionRouteParams | undefined>>>();

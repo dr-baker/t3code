@@ -55,11 +55,11 @@ import {
   rankComposerModelMentions,
 } from "@t3tools/client-runtime/composer-model-mentions";
 import { useAtomRefresh } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
+import { idleWorkspaceSnapshotRefreshAtom } from "../../native/workspace-skill-catalog";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
 import {
   useComposerPathSearch,
@@ -70,10 +70,6 @@ import type { ModelOption } from "../../lib/modelOptions";
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import { scoreSlashSkillQuery } from "./composerSlashSkillSearch";
-
-const idleWorkspaceSnapshotRefreshAtom: Atom.Atom<unknown> = Atom.make<void>(undefined).pipe(
-  Atom.withLabel("mobile:provider-workspace-snapshot-refresh:idle"),
-);
 
 function composerSelectionAtEnd(draftMessage: string): ComposerEditorSelection {
   return { start: draftMessage.length, end: draftMessage.length };
@@ -254,60 +250,21 @@ export function resolveComposerCommandSelection(input: {
   return replaceTextRange(draftMessage, trigger.rangeStart, trigger.rangeEnd, replacement);
 }
 
-export function useComposerCommandMenu({
+export function useComposerCommandInput({
   draftMessage,
   ownerKey,
   environmentId,
-  threadShells = EMPTY_THREAD_SHELLS,
-  environments = EMPTY_ENVIRONMENTS,
-  linkedEnvironments = NO_LINKED_ENVIRONMENTS,
-  currentThreadId = null,
-  projectCwd,
-  pullRequestProjectId = null,
-  pullRequestRepository = null,
-  threadPullRequests,
   selectedProviderStatus,
-  hasThread,
-  hasCompactableConversation,
-  offersUsageLimits = false,
-  enabled = true,
-  onChangeDraftMessage,
-  onUsageLimits,
-  onOpenModelPicker,
-  modelOptions,
-  modelProviders,
-  onFreshSession,
-  offersSideChat = false,
+  projectCwd,
+  focused,
 }: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
-  readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
-  readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
-  /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
-  readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;
-  readonly currentThreadId?: ThreadId | null;
-  readonly projectCwd: string | null;
-  readonly pullRequestProjectId?: ProjectId | null;
-  readonly pullRequestRepository?: string | null;
-  readonly threadPullRequests?: ReadonlyArray<ThreadPullRequestLink>;
   readonly selectedProviderStatus: ServerProvider | null;
-  readonly hasThread: boolean;
-  readonly hasCompactableConversation: boolean;
-  readonly offersUsageLimits?: boolean;
-  readonly enabled?: boolean;
-  readonly onChangeDraftMessage: (value: string) => void;
-  readonly onUsageLimits?: () => void;
-  /** `/model` opens this picker instead of inserting text. */
-  readonly onOpenModelPicker: () => void;
-  readonly modelOptions?: ReadonlyArray<ModelOption>;
-  readonly modelProviders?: ReadonlyArray<ServerProvider>;
-  /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
-  readonly onFreshSession?: () => void;
-  readonly offersSideChat?: boolean;
+  readonly projectCwd: string | null;
+  readonly focused: boolean;
 }) {
-  const gt = useGT();
-  const messages = useMessages();
   const [localSelection, setLocalSelection] = useState(() => ({
     ownerKey,
     ...composerSelectionAtEnd(draftMessage),
@@ -322,14 +279,21 @@ export function useComposerCommandMenu({
     local: localSelection,
   });
   const setSelection = (next: ComposerEditorSelection) =>
-    setLocalSelection({ ownerKey, start: next.start, end: next.end });
+    setLocalSelection((current) =>
+      current.ownerKey === ownerKey && current.start === next.start && current.end === next.end
+        ? current
+        : { ownerKey, start: next.start, end: next.end },
+    );
 
   const skills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, projectCwd)
     : [];
   const selectedProviderInstanceId = selectedProviderStatus?.instanceId;
   const refreshWorkspaceSnapshot = useAtomRefresh(
-    environmentId && projectCwd && selectedProviderInstanceId
+    (focused || draftMessage.length > 0) &&
+      environmentId &&
+      projectCwd &&
+      selectedProviderInstanceId
       ? providerWorkspaceSnapshotRefresh({
           environmentId,
           instanceId: selectedProviderInstanceId,
@@ -347,16 +311,68 @@ export function useComposerCommandMenu({
     draftMessage,
     refreshWorkspaceSnapshot,
   ]);
-  const onSelectionChange = (nextSelection: ComposerEditorSelection) => {
-    setSelection(nextSelection);
-  };
+  const trigger =
+    selection.start === selection.end
+      ? detectComposerMenuTrigger(draftMessage, selection.end)
+      : null;
+  return { selection, onSelectionChange: setSelection, skills, trigger, now };
+}
 
-  const trigger = (() => {
-    if (!enabled || selection.start !== selection.end) {
-      return null;
-    }
-    return detectComposerMenuTrigger(draftMessage, selection.end);
-  })();
+export function useComposerCommandMenu({
+  draftMessage,
+  input,
+  ownerKey,
+  environmentId,
+  threadShells = EMPTY_THREAD_SHELLS,
+  environments = EMPTY_ENVIRONMENTS,
+  linkedEnvironments = NO_LINKED_ENVIRONMENTS,
+  currentThreadId = null,
+  projectCwd,
+  pullRequestProjectId = null,
+  pullRequestRepository = null,
+  threadPullRequests,
+  selectedProviderStatus,
+  hasThread,
+  hasCompactableConversation,
+  offersUsageLimits = false,
+  onChangeDraftMessage,
+  onUsageLimits,
+  onOpenModelPicker,
+  getModelOptions,
+  modelProviders,
+  onFreshSession,
+  offersSideChat = false,
+}: {
+  readonly draftMessage: string;
+  readonly input: ReturnType<typeof useComposerCommandInput>;
+  readonly ownerKey: string | null;
+  readonly environmentId: EnvironmentId | null;
+  readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
+  readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
+  /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
+  readonly linkedEnvironments?: ReadonlyMap<EnvironmentId, string>;
+  readonly currentThreadId?: ThreadId | null;
+  readonly projectCwd: string | null;
+  readonly pullRequestProjectId?: ProjectId | null;
+  readonly pullRequestRepository?: string | null;
+  readonly threadPullRequests?: ReadonlyArray<ThreadPullRequestLink>;
+  readonly selectedProviderStatus: ServerProvider | null;
+  readonly hasThread: boolean;
+  readonly hasCompactableConversation: boolean;
+  readonly offersUsageLimits?: boolean;
+  readonly onChangeDraftMessage: (value: string) => void;
+  readonly onUsageLimits?: () => void;
+  /** `/model` opens this picker instead of inserting text. */
+  readonly onOpenModelPicker: () => void;
+  readonly getModelOptions?: () => ReadonlyArray<ModelOption>;
+  readonly modelProviders?: ReadonlyArray<ServerProvider>;
+  /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
+  readonly onFreshSession?: () => void;
+  readonly offersSideChat?: boolean;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const { trigger, skills, now, onSelectionChange: setSelection } = input;
   const pathSearch = useComposerPathSearch({
     environmentId,
     cwd: trigger?.kind === "path" ? projectCwd : null,
@@ -548,8 +564,8 @@ export function useComposerCommandMenu({
           )
         : [];
       const modelItems =
-        modelOptions && modelProviders
-          ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
+        getModelOptions && modelProviders
+          ? buildComposerModelItems(getModelOptions(), trigger.query, modelProviders)
           : [];
       return [
         ...threadItems,
@@ -701,11 +717,7 @@ export function useComposerCommandMenu({
   };
 
   return {
-    selection,
-    onSelectionChange,
-    trigger,
     items,
-    skills,
     isLoading:
       trigger?.kind === "pull-request" ? pullRequestSearch.isPending : pathSearch.isPending,
     error:

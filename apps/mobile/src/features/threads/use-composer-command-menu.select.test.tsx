@@ -21,7 +21,12 @@ vi.mock("../../state/server", () => ({
   },
 }));
 
-import { useComposerCommandMenu } from "./use-composer-command-menu";
+import { useComposerCommandInput, useComposerCommandMenu } from "./use-composer-command-menu";
+
+function useTestMenu(options: Omit<Parameters<typeof useComposerCommandMenu>[0], "input">) {
+  const input = useComposerCommandInput({ ...options, focused: true });
+  return useComposerCommandMenu({ ...options, input });
+}
 
 it("/model clears only its trigger and opens the model picker", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -29,7 +34,7 @@ it("/model clears only its trigger and opens the model picker", async () => {
   const onOpenModelPicker = vi.fn();
   let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
   function Probe() {
-    menu = useComposerCommandMenu({
+    menu = useTestMenu({
       draftMessage: "fix this /mod",
       ownerKey: "draft",
       environmentId: null,
@@ -76,7 +81,7 @@ it("/ ranks a skill whose name matches exactly above skills that only mention it
   >;
   let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
   function Probe() {
-    menu = useComposerCommandMenu({
+    menu = useTestMenu({
       draftMessage: "/review",
       ownerKey: "draft",
       environmentId: null,

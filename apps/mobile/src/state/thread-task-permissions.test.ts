@@ -149,7 +149,10 @@ vi.mock("@effect/atom-react", async () => {
   const { appAtomRegistry } = await import("./atom-registry");
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
 });
-vi.mock("./entities", () => ({ useServerConfigs: () => new Map() }));
+vi.mock("./server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { environmentServerConfigsAtom: Atom.make(new Map()) };
+});
 vi.mock("./session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId),
@@ -165,10 +168,9 @@ vi.mock("./use-thread-selection", () => ({
   }),
 }));
 vi.mock("./use-thread-detail", () => ({
-  useSelectedThreadProjection: () =>
-    state.projection === null ? null : { projection: state.projection },
-  useSelectedThreadVisibleTurnItems: () => [],
-  useSelectedThreadPendingRequests: () => state.pendingRequests,
+  useThreadProjection: () => (state.projection === null ? null : { projection: state.projection }),
+  useThreadVisibleTurnItems: () => [],
+  useThreadPendingRequests: () => state.pendingRequests,
 }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: <A>(command: A) => command }));
 vi.mock("./threads", async () => {
@@ -244,6 +246,7 @@ vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
 vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError: vi.fn() }));
 
 import { Alert } from "react-native";
+import { useThreadSelection } from "./use-thread-selection";
 import { useThreadComposerState } from "./use-thread-composer-state";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
 import { questionAttachmentDraftKey } from "./question-attachments";
@@ -292,8 +295,8 @@ beforeEach(() => {
 describe("mobile task permissions", () => {
   it("consumes an approval reply without queueing a parent message", async () => {
     state.grantedEnvironments.add("secondary");
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
-    const requests = useSelectedThreadRequests();
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
+    const requests = useSelectedThreadRequests(useThreadSelection());
     const approval = { ...state.pendingRequests.approvals[0]!, supportsFeedback: true };
     const messageId = await composer.onSendMessage(undefined, async (text) =>
       (await sendApprovalFeedback(approval, text, requests.onRespondToApproval))
@@ -316,7 +319,7 @@ describe("mobile task permissions", () => {
 
   it("preserves a draft changed during an approval reply and never sends it to the parent", async () => {
     state.grantedEnvironments.add("secondary");
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     const beforeDispatch = async () => {
       state.draft = { ...state.draft, text: "New feedback" };
       return "responded" as const;
@@ -328,7 +331,7 @@ describe("mobile task permissions", () => {
   });
 
   it("keeps a connected read-only task's draft instead of queueing it with another environment's grant", async () => {
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(await composer.onSendMessage()).toBeNull();
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).not.toHaveBeenCalled();
@@ -339,7 +342,7 @@ describe("mobile task permissions", () => {
   it("keeps an armed fresh session for the message after an approval redirect", async () => {
     state.grantedEnvironments.add("secondary");
     state.freshPending = true;
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(await composer.onSendMessage(undefined, async () => true)).toBe("message");
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ freshContext: true }),
@@ -379,14 +382,14 @@ describe("mobile task permissions", () => {
     state.compactModel = "gpt-5.4";
     // The notice's minute clock (the epoch here) trails a deadline the send's exact time has passed.
     state.compactDueAt = "2026-01-01T00:00:00.000Z";
-    const unannounced = useThreadComposerState(NO_SIDE_CHATS);
+    const unannounced = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(unannounced.compactBeforeSend).toBeNull();
     await unannounced.onSendMessage();
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ compactBeforeSend: true }),
     );
     state.compactDueAt = "";
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(composer.compactBeforeSend?.tokens).toBe(248_000);
     await composer.onSendMessage();
     expect(state.enqueue).toHaveBeenLastCalledWith(
@@ -403,22 +406,25 @@ describe("mobile task permissions", () => {
     );
     state.draft = { ...state.draft, modelSelection: undefined };
     composer.compactBeforeSend?.toggleKeepFullHistory();
-    const kept = useThreadComposerState(NO_SIDE_CHATS);
+    const kept = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(kept.compactBeforeSend?.keepFullHistory).toBe(true);
     kept.compactBeforeSend?.toggleKeepFullHistory();
-    const compactAgain = useThreadComposerState(NO_SIDE_CHATS);
+    const compactAgain = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(compactAgain.compactBeforeSend?.keepFullHistory).toBe(false);
     await compactAgain.onSendMessage();
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.objectContaining({ compactBeforeSend: true }),
     );
     compactAgain.compactBeforeSend?.toggleKeepFullHistory();
-    await useThreadComposerState(NO_SIDE_CHATS).onSendMessage();
+    await useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS).onSendMessage();
     expect(state.enqueue).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ compactBeforeSend: true }),
     );
     // Keeping covers one send, as on web.
-    expect(useThreadComposerState(NO_SIDE_CHATS).compactBeforeSend?.keepFullHistory).toBe(false);
+    expect(
+      useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS).compactBeforeSend
+        ?.keepFullHistory,
+    ).toBe(false);
     state.freshPending = true;
     await composer.onSendMessage();
     expect(state.enqueue).toHaveBeenLastCalledWith(
@@ -435,7 +441,7 @@ describe("mobile task permissions", () => {
     } as ServerConfig;
     state.thread.latestRun = { runId: "run" };
     state.draft = { ...state.draft, text: "/clear" };
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     const beforeDispatch = vi.fn(async () => "responded" as const);
     expect(await composer.onSendMessage(undefined, beforeDispatch)).toBeNull();
     expect(beforeDispatch).toHaveBeenCalledWith("/clear", false);
@@ -461,7 +467,7 @@ describe("mobile task permissions", () => {
       runtimeMode: "approval-required",
     };
     const startSideChat = vi.fn(async () => true);
-    const composer = useThreadComposerState({ startSideChat });
+    const composer = useThreadComposerState(useThreadSelection(), { startSideChat });
     expect(composer.sideChatUnavailableReason).toBeNull();
     expect(await composer.onSendMessage()).toBeNull();
     expect(startSideChat).toHaveBeenCalledExactlyOnceWith(
@@ -492,7 +498,9 @@ describe("mobile task permissions", () => {
       ],
       context: { version: 1, records: [imageRecord] },
     };
-    expect(await useThreadComposerState({ startSideChat }).onSendMessage()).toBeNull();
+    expect(
+      await useThreadComposerState(useThreadSelection(), { startSideChat }).onSendMessage(),
+    ).toBeNull();
     expect(startSideChat).toHaveBeenCalledExactlyOnceWith(
       { environmentId: "secondary", threadId: "thread" },
       expect.objectContaining({
@@ -517,7 +525,7 @@ describe("mobile task permissions", () => {
     const shot = { id: "shot", fileUri: "file:///shot.png" } as DraftComposerImageAttachment;
     const sent = { ...state.draft, attachments: [shot] };
     state.draft = sent;
-    const restoring = useThreadComposerState({ startSideChat });
+    const restoring = useThreadComposerState(useThreadSelection(), { startSideChat });
     const restoreOrder: string[] = [];
     state.mergeDraft.mockImplementationOnce(async (_key, content) => {
       state.draft = { ...sent, text: "new text" };
@@ -539,14 +547,16 @@ describe("mobile task permissions", () => {
       providers: [{ instanceId: "codex", driver: "codex", enabled: false }],
     } as unknown as ServerConfig;
     state.draft = { ...state.draft, attachments: [] };
-    expect(await useThreadComposerState({ startSideChat }).onSendMessage()).toBeNull();
+    expect(
+      await useThreadComposerState(useThreadSelection(), { startSideChat }).onSendMessage(),
+    ).toBeNull();
     expect(startSideChat).not.toHaveBeenCalled();
     expect(Alert.alert).toHaveBeenCalledOnce();
   });
 
   it("rechecks a retained send callback before clearing or queueing the draft", async () => {
     state.grantedEnvironments.add("secondary");
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     state.grantedEnvironments.delete("secondary");
     expect(await composer.onSendMessage()).toBeNull();
     expect(state.clearDraft).not.toHaveBeenCalled();
@@ -569,7 +579,7 @@ describe("mobile task permissions", () => {
       model: "claude-sonnet-5-5",
     };
     Object.assign(state.draft, { runtimeMode: "approval-required" });
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(await composer.onSendCommand("/goal clear")).toBe("message");
     expect(state.enqueue).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -588,7 +598,7 @@ describe("mobile task permissions", () => {
 
   it("rechecks the operate grant before queueing a command", async () => {
     state.grantedEnvironments.add("secondary");
-    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const composer = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     state.grantedEnvironments.delete("secondary");
     expect(await composer.onSendCommand("/goal clear")).toBeNull();
     expect(state.enqueue).not.toHaveBeenCalled();
@@ -596,7 +606,7 @@ describe("mobile task permissions", () => {
 
   it("rechecks the target environment before an approval response", async () => {
     state.grantedEnvironments.add("secondary");
-    const requests = useSelectedThreadRequests();
+    const requests = useSelectedThreadRequests(useThreadSelection());
     state.grantedEnvironments.delete("secondary");
     await requests.onRespondToApproval(RuntimeRequestId.make("approval"), "accept");
     expect(state.approve).not.toHaveBeenCalled();
@@ -622,14 +632,18 @@ describe("mobile task permissions", () => {
       ],
     };
     const requestId = RuntimeRequestId.make("input");
-    useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+    useSelectedThreadRequests(useThreadSelection()).onSelectUserInputOption(
+      requestId,
+      state.question,
+      "TypeScript",
+    );
     state.grantedEnvironments.add("secondary");
-    const requests = useSelectedThreadRequests();
+    const requests = useSelectedThreadRequests(useThreadSelection());
     expect(requests.activePendingUserInputAnswers).toEqual({ language: "TypeScript" });
     state.grantedEnvironments.delete("secondary");
     await requests.onSubmitUserInput();
     expect(state.answer).not.toHaveBeenCalled();
-    expect(useSelectedThreadRequests().activePendingUserInputAnswers).toEqual({
+    expect(useSelectedThreadRequests(useThreadSelection()).activePendingUserInputAnswers).toEqual({
       language: "TypeScript",
     });
     state.grantedEnvironments.add("secondary");
@@ -772,27 +786,27 @@ describe("mobile handoff preview and submission", () => {
       ],
     };
 
-    const disabled = useThreadComposerState(NO_SIDE_CHATS);
+    const disabled = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(disabled.pendingHandoff).toBeNull();
     expect(await disabled.onSendMessage()).toBeNull();
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).not.toHaveBeenCalled();
 
     projectOverride.enabled = true;
-    expect(useThreadComposerState(NO_SIDE_CHATS).pendingHandoff).toEqual({
+    expect(useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS).pendingHandoff).toEqual({
       from: [source],
       to: selection,
     });
 
     provider.availability = "unavailable";
-    const unavailable = useThreadComposerState(NO_SIDE_CHATS);
+    const unavailable = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(unavailable.pendingHandoff).toBeNull();
     expect(await unavailable.onSendMessage()).toBeNull();
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).not.toHaveBeenCalled();
 
     provider.availability = "available";
-    const available = useThreadComposerState(NO_SIDE_CHATS);
+    const available = useThreadComposerState(useThreadSelection(), NO_SIDE_CHATS);
     expect(available.pendingHandoff).toEqual({ from: [source], to: selection });
     expect(await available.onSendMessage()).toBe("message");
     expect(state.enqueue).toHaveBeenCalledExactlyOnceWith(

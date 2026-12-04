@@ -9,7 +9,7 @@ import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { ScrollView, View } from "react-native";
-import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -67,14 +67,24 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
 
 export function ChildThreadApprovals({
   threadRef,
-  maxHeight,
+  getMaxHeight,
 }: {
   threadRef: ScopedThreadRef | null;
-  maxHeight: DerivedValue<number>;
+  getMaxHeight: () => number;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
+  return <ChildApprovalList approvals={approvals} getMaxHeight={getMaxHeight} />;
+}
+
+function ChildApprovalList({
+  approvals,
+  getMaxHeight,
+}: {
+  readonly approvals: ReadonlyArray<ChildThreadApproval>;
+  readonly getMaxHeight: () => number;
+}) {
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, getMaxHeight() / 2) }));
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>

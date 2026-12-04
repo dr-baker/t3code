@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import {
@@ -8,9 +8,12 @@ import {
   type MediaVideoPreviewSource,
 } from "../../lib/videoPreviewSource";
 
-export const ThreadMediaVisibleContext = createContext(false);
-/** Asks the feed to keep this row out of list recycling while its media holds playback state. */
-export const ThreadMediaRetainContext = createContext<(retained: boolean) => void>(() => {});
+export const ThreadMediaRowContext = createContext<{
+  readonly getSnapshot: () => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Keep the row out of recycling while its media holds playback state. */
+  readonly retain: (retained: boolean) => void;
+}>({ getSnapshot: () => false, subscribe: () => () => {}, retain: () => {} });
 
 export function ThreadMarkdownVideo(props: {
   readonly source: MediaVideoPreviewSource;
@@ -22,7 +25,8 @@ export function ThreadMarkdownVideo(props: {
 }) {
   const gt = useGT();
   const { source } = props;
-  const feedVisible = useContext(ThreadMediaVisibleContext);
+  const visibility = useContext(ThreadMediaRowContext);
+  const feedVisible = useSyncExternalStore(visibility.subscribe, visibility.getSnapshot);
   const visible = props.thumbnailVisible ?? feedVisible;
   const thumbnailKey = props.thumbnailKey ?? mediaVideoThumbnailKey(source);
   const asset = useAssetUrlState(

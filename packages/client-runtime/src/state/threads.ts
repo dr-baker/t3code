@@ -18,6 +18,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Scheduler from "effect/Scheduler";
 import * as Scope from "effect/Scope";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -1318,7 +1319,7 @@ function threadStateChanges(
   threadId: ThreadIdType,
   resumeCache?: ThreadResumeCache,
 ) {
-  return Stream.merge(
+  const changes = Stream.merge(
     followStreamInEnvironment(
       environmentId,
       Stream.unwrap(
@@ -1326,6 +1327,19 @@ function threadStateChanges(
       ),
     ),
     environmentRemovals(environmentId).pipe(Stream.as(EMPTY_ENVIRONMENT_THREAD_STATE)),
+  );
+  // Atom.mount flushes its own dispatcher. Keep the registry, session and RPC stream forks
+  // on that dispatcher so a selected thread starts its request before navigation renders.
+  return Stream.unwrap(
+    Effect.gen(function* () {
+      const scheduler = yield* Scheduler.Scheduler;
+      const dispatcher = yield* Effect.withFiberSucceed((fiber) => fiber.currentDispatcher);
+      return Stream.provideService(changes, Scheduler.Scheduler, {
+        executionMode: scheduler.executionMode,
+        shouldYield: (fiber) => scheduler.shouldYield(fiber),
+        makeDispatcher: () => dispatcher,
+      });
+    }),
   );
 }
 
