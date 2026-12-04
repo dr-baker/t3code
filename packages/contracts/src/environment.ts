@@ -105,6 +105,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   sideChats: Schema.optionalKey(Schema.Boolean),
   rewrites: Schema.optionalKey(Schema.Boolean),
   rewritePrompts: Schema.optionalKey(Schema.Boolean),
+  rewritePromptNames: Schema.optionalKey(Schema.Boolean),
+  rewriteRegeneration: Schema.optionalKey(Schema.Boolean),
   rewriteCouncilSeatIds: Schema.optionalKey(Schema.Boolean),
   modelCompare: Schema.optionalKey(Schema.Boolean),
   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),

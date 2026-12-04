@@ -36,7 +36,9 @@ import {
   isProviderNativeSubagentThread,
   MODEL_COMPARE_LIMITS,
   MessageId,
+  readCustomRewritePrompt,
   resolveRewritePrompt,
+  rewriteCandidateHasPendingWork,
   NonNegativeInt,
   type NodeId,
   type ModelSelection,
@@ -702,6 +704,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.active.reorder":
     case "thread.tag.set":
     case "thread.rewrites.start":
+    case "thread.rewrites.regenerate":
     case "thread.rewrites.select":
     case "thread.tool-overrides.set":
     case "thread.compare.pick-winner":
@@ -7057,7 +7060,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const dispatchRewrites = Effect.fn("Orchestrator.dispatchRewrites")(function* (
     command: Extract<
       OrchestrationV2Command,
-      { type: "thread.rewrites.start" | "thread.rewrites.select" }
+      { type: "thread.rewrites.start" | "thread.rewrites.regenerate" | "thread.rewrites.select" }
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
@@ -7084,8 +7087,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const now = yield* DateTime.now;
     let rewrites = run.rewrites;
-    if (command.type === "thread.rewrites.start") {
-      if (rewrites) return;
+    const selected = rewrites?.candidates.find(
+      (entry) => entry.threadId === rewrites?.selectedThreadId,
+    );
+    const previous = pendingRewriteTransfer(projection, selected);
+    if (command.type !== "thread.rewrites.select") {
+      if (command.type === "thread.rewrites.start" && rewrites) return;
+      if (command.type === "thread.rewrites.regenerate") {
+        if (
+          !rewrites ||
+          rewrites.candidates[0]?.threadId !== command.expectedCandidateThreadId ||
+          rewrites.selectedThreadId !== command.expectedSelectedThreadId
+        )
+          return yield* reject("The current rewrites changed. Review them before regenerating.");
+
+        const shells = yield* Effect.forEach(rewrites.candidates, ({ threadId }) =>
+          projectionStore.getThreadShell(threadId).pipe(mapDispatchError(command)),
+        );
+        if (shells.some(rewriteCandidateHasPendingWork)) {
+          return yield* reject("Finish or stop the current rewrites before regenerating.");
+        }
+      }
       const settings = yield* serverSettings.getSettings.pipe(mapDispatchError(command));
       const { rewriteCouncil, rewritePrompt } = settings;
       if (!rewriteCouncil.length)
@@ -7099,9 +7121,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           `Rewrite council provider ${disabledSeat.instanceId} is disabled for this project.`,
         );
       }
-      const councilPrompt = resolveRewritePrompt(rewritePrompt);
-      const candidates = [];
+      const councilPrompt = readCustomRewritePrompt(rewritePrompt);
+      const candidates: Array<NonNullable<OrchestrationV2Run["rewrites"]>["candidates"][number]> =
+        [];
       for (const { seatId: _seatId, prompt, ...modelSelection } of rewriteCouncil) {
+        const seatUsesCustomPrompt = readCustomRewritePrompt(prompt) !== undefined;
+        const promptName = seatUsesCustomPrompt ? prompt?.name : rewritePrompt.name;
         const threadId = ThreadId.make(`rewrite-${command.commandId}-${candidates.length + 1}`);
         const childCommandId = CommandId.make(`${command.commandId}:${threadId}`);
         yield* dispatchThreadFork(
@@ -7137,6 +7162,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId,
           runId: idAllocator.derive.run({ threadId, ordinal: 1 }),
           modelSelection,
+          prompt:
+            seatUsesCustomPrompt || councilPrompt !== undefined
+              ? {
+                  source: seatUsesCustomPrompt ? "custom" : "council",
+                  ...(promptName ? { name: promptName } : {}),
+                }
+              : { source: "default" },
         });
       }
       rewrites = { candidates, selectedThreadId: null };
@@ -7148,9 +7180,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       if (command.candidateThreadId !== null && !candidate)
         return yield* reject("This rewrite belongs to another turn.");
-      const { selectedThreadId } = rewrites;
-      const selected = rewrites.candidates.find((entry) => entry.threadId === selectedThreadId);
-      const previous = pendingRewriteTransfer(projection, selected);
       if (candidate) {
         if (
           projection.contextTransfers.some(
@@ -7179,18 +7208,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           previous?.id,
         );
       }
-      if (previous) {
-        yield* emit(
-          events,
-          command,
-        )({
-          type: "context-transfer.updated",
-          threadId: thread.id,
-          occurredAt: now,
-          payload: { ...previous, status: "superseded", updatedAt: now },
-        });
-      }
       rewrites = { ...rewrites, selectedThreadId: command.candidateThreadId };
+    }
+    if (previous) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "context-transfer.updated",
+        threadId: thread.id,
+        occurredAt: now,
+        payload: { ...previous, status: "superseded", updatedAt: now },
+      });
     }
     yield* emit(
       events,
@@ -18353,6 +18382,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchInterruptUnresponsive(command, events);
         break;
       case "thread.rewrites.start":
+      case "thread.rewrites.regenerate":
       case "thread.rewrites.select":
         yield* dispatchRewrites(command, events, effects);
         break;

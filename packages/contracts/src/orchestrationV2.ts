@@ -64,6 +64,7 @@ import {
   OrchestrationGetTurnDiffResult,
 } from "./checkpointDiff.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { RewritePromptName } from "./rewritePrompt.ts";
 import { ThreadIssueKey, ThreadIssueLink, ThreadIssueLinkSource } from "./issue.ts";
 import {
   ThreadLinkedPullRequest,
@@ -959,11 +960,24 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+const RewritePromptAttribution = Schema.Union([
+  Schema.Struct({ source: Schema.Literal("default") }),
+  Schema.Struct({
+    source: Schema.Literals(["council", "custom"]),
+    name: Schema.optionalKey(RewritePromptName),
+  }),
+]);
+
 export const OrchestrationV2Run = Schema.Struct({
   rewrites: Schema.optional(
     Schema.Struct({
       candidates: Schema.Array(
-        Schema.Struct({ threadId: ThreadId, runId: RunId, modelSelection: ModelSelection }),
+        Schema.Struct({
+          threadId: ThreadId,
+          runId: RunId,
+          modelSelection: ModelSelection,
+          prompt: Schema.optionalKey(RewritePromptAttribution),
+        }),
       ),
       selectedThreadId: Schema.NullOr(ThreadId),
     }),
@@ -2728,6 +2742,21 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
 });
 export type OrchestrationV2ThreadShell = typeof OrchestrationV2ThreadShell.Type;
 
+export function rewriteCandidateHasPendingWork(
+  shell: Pick<
+    OrchestrationV2ThreadShell,
+    "activeRunId" | "status" | "pendingRuntimeRequest" | "pendingBackgroundTasks"
+  > | null,
+): boolean {
+  return (
+    shell !== null &&
+    (shell.activeRunId !== null ||
+      shell.status === "queued" ||
+      shell.pendingRuntimeRequest !== null ||
+      (shell.pendingBackgroundTasks?.length ?? 0) > 0)
+  );
+}
+
 const LIVE_SHELL_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new Set([
   "queued",
   "preparing",
@@ -4055,6 +4084,15 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.rewrites.regenerate"),
+    ...OrchestrationV2CreationFields,
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    expectedCandidateThreadId: ThreadId,
+    expectedSelectedThreadId: Schema.NullOr(ThreadId),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.rewrites.select"),

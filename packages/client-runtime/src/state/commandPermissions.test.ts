@@ -585,6 +585,7 @@ it.effect("checks the destination operate grant for rewrites and model compariso
     const dispatch = createCommandPermissions(runtime, ORCHESTRATION_V2_WS_METHODS.dispatchCommand);
     for (const type of [
       "thread.rewrites.start",
+      "thread.rewrites.regenerate",
       "thread.rewrites.select",
       "thread.compare.pick-winner",
       "thread.compare.undo-pick",

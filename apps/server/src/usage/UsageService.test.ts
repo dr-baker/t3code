@@ -4784,6 +4784,7 @@ it.live("rolls up rewrites, side chats, and subagents while excluding ordinary f
         readonly relationshipToParent: "fork" | "subagent" | null;
         readonly rootThreadId: ThreadId;
         readonly sideChat?: boolean;
+        readonly rewroteRunId?: RunId;
         readonly runId: RunId;
         readonly rewrites?: {
           readonly candidates: ReadonlyArray<{
@@ -4822,8 +4823,12 @@ it.live("rolls up rewrites, side chats, and subagents while excluding ordinary f
                 relationshipToParent: input.relationshipToParent,
                 rootThreadId: input.rootThreadId,
                 ...(input.sideChat ? { sideChat: true } : {}),
+                ...(input.rewroteRunId ? { rewrite: true } : {}),
               },
-              forkedFrom: null,
+              forkedFrom:
+                input.rewroteRunId && input.parentThreadId
+                  ? { type: "run", runId: input.rewroteRunId, threadId: input.parentThreadId }
+                  : null,
               createdAt: now,
               updatedAt: now,
               archivedAt: null,
@@ -4906,6 +4911,7 @@ it.live("rolls up rewrites, side chats, and subagents while excluding ordinary f
       const parentRunId = RunId.make("rollup-parent-run");
       const rewriteId = ThreadId.make("rollup-rewrite");
       const rewriteRunId = RunId.make("rollup-rewrite-run");
+      const retiredRewriteId = ThreadId.make("rollup-retired-rewrite");
       const sideChatId = ThreadId.make("rollup-side-chat");
       const nestedSubagentId = ThreadId.make("rollup-nested-subagent");
       const directSubagentId = ThreadId.make("rollup-direct-subagent");
@@ -4931,6 +4937,16 @@ it.live("rolls up rewrites, side chats, and subagents while excluding ordinary f
         sideChat: true,
         runId: rewriteRunId,
         outputTokens: 40, // $0.20
+      });
+      yield* seedThread({
+        id: retiredRewriteId,
+        parentThreadId: parentId,
+        relationshipToParent: "fork",
+        rootThreadId: parentId,
+        sideChat: true,
+        rewroteRunId: parentRunId,
+        runId: RunId.make("rollup-retired-rewrite-run"),
+        outputTokens: 10,
       });
       yield* seedThread({
         id: sideChatId,
@@ -4996,21 +5012,29 @@ it.live("rolls up rewrites, side chats, and subagents while excluding ordinary f
 
       const service = yield* UsageService.make.pipe(Effect.provideContext(context));
       const parentCost = yield* service.readThreadCost({ threadId: parentId });
-      assert.closeTo(parentCost.costUsd ?? NaN, 1.0, 1e-12);
-      assert.strictEqual(parentCost.pricedTurns, 5);
+      assert.closeTo(parentCost.costUsd ?? NaN, 1.05, 1e-12);
+      assert.strictEqual(parentCost.pricedTurns, 6);
       assert.isFalse(parentCost.partial);
       assert.closeTo(parentCost.breakdown?.direct.costUsd ?? NaN, 0.5, 1e-12);
-      assert.closeTo(parentCost.breakdown?.rewrites?.costUsd ?? NaN, 0.2, 1e-12);
-      assert.strictEqual(parentCost.breakdown?.rewrites?.threadCount, 1);
+      assert.closeTo(parentCost.breakdown?.rewrites?.costUsd ?? NaN, 0.25, 1e-12);
+      assert.strictEqual(parentCost.breakdown?.rewrites?.threadCount, 2);
       assert.closeTo(parentCost.breakdown?.sideChats?.costUsd ?? NaN, 0.15, 1e-12);
       assert.closeTo(parentCost.breakdown?.subagents?.costUsd ?? NaN, 0.15, 1e-12);
       assert.strictEqual(parentCost.runs.length, 1);
-      // Parent run includes direct ($0.50) + rewrite ($0.20) + direct subagent ($0.15) = $0.85,
-      // NOT the standalone side chat ($0.15) or ordinary fork ($5.00).
-      assert.closeTo(parentCost.runs[0]?.costUsd ?? NaN, 0.85, 1e-12);
+      assert.closeTo(parentCost.runs[0]?.costUsd ?? NaN, 0.9, 1e-12);
       assert.closeTo(
-        parentCost.runs[0]?.breakdown?.rewriteCandidates?.[0]?.costUsd ?? NaN,
+        parentCost.runs[0]?.breakdown?.rewriteCandidates?.find(
+          (candidate) => candidate.threadId === rewriteId,
+        )?.costUsd ?? NaN,
         0.2,
+        1e-12,
+      );
+
+      assert.closeTo(
+        parentCost.runs[0]?.breakdown?.rewriteCandidates?.find(
+          (candidate) => candidate.threadId === retiredRewriteId,
+        )?.costUsd ?? NaN,
+        0.05,
         1e-12,
       );
 

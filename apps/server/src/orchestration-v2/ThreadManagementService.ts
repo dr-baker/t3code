@@ -115,6 +115,7 @@ export function withCreationProvenance(
     }
     case "message.dispatch":
     case "thread.rewrites.start":
+    case "thread.rewrites.regenerate":
     case "thread.rewrites.select":
     case "thread.merge_back":
     case "delegated_task.request":

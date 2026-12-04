@@ -128,6 +128,7 @@ export function clientRpcRequiredScopes(
     input !== null &&
     "type" in input &&
     (input.type === "thread.rewrites.start" ||
+      input.type === "thread.rewrites.regenerate" ||
       input.type === "thread.rewrites.select" ||
       input.type === "thread.compare.pick-winner" ||
       input.type === "thread.compare.undo-pick" ||
