@@ -117,15 +117,21 @@ Ask a quick side question about a thread without polluting its history. A side c
 
 Choose the models and reasoning effort in **Settings → Threads → Rewrites**. Switch
 **Built-in prompt** to **Custom** to set a shared prompt. To give a member its own prompt,
-open the prompt control beside its model and select **Custom**.
+open the prompt control beside its model and select **Custom**. Give a custom prompt a name
+to identify its answers in the rewrite cards.
 Select **Rewrites** on a finished answer to have each member answer the original request independently.
 On web and desktop, compare the candidates in the right panel beside the conversation. Widen
-or maximize the panel for more reading room. On mobile, tap a model to read its answer.
+or maximize the panel for more reading room. On mobile, tap a card to read its answer.
+Cards include estimated API cost when it is available.
 
 **Use this rewrite** displays that answer in the thread and brings its context into your next
 message. Reopen **Rewrites** to switch answers. To restore the original, choose **Use original**
 (on mobile, tap **Original** first). Switching before sending a message updates which answer is
 brought back. Messages already sent keep their original context.
+
+Use **Regenerate rewrites** after the current rewrites finish to replace them with a new set
+from your current council. The original answer returns to the thread, and the turn keeps the
+API cost of earlier rewrites.
 
 ## Watch another thread
 

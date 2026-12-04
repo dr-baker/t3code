@@ -5943,5 +5943,18 @@
   "7703d0d4b0cf358c": "Adicionar modelo",
   "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing.",
   "5965b96c7e7ec5f9": "Mover para um projeto…",
-  "936ec45c4d5f5f94": "{count, plural, one {Acompanhando {count} conversa} other {Acompanhando {count} conversas}}"
+  "936ec45c4d5f5f94": "{count, plural, one {Acompanhando {count} conversa} other {Acompanhando {count} conversas}}",
+  "000646e27e304b8b": "Abrir conversa paralela",
+  "07b0425f7dfcf908": "Custo estimado da API {amount}",
+  "0f2626c42af4742d": "Gerar reescritas novamente?",
+  "39f468548bee7179": "Reescrita {number}",
+  "5069db9e2ecaaa7e": "Gerar reescritas novamente",
+  "5a3a124ee14e9dfe": "Responder",
+  "89a493d9a81c816e": "Iniciando o conselho de reescrita…",
+  "aecfb2d2ad0ef72b": "Nome do prompt (opcional)",
+  "cca581a8b1b62f01": "Esta conversa paralela não está mais disponível.",
+  "dad2b61f54759633": "Gerar novamente",
+  "db4aac84233ac2fc": "Na conversa",
+  "ddbbefc44ac3fb9f": "Carregando conversa paralela…",
+  "f6da6d736a965155": "O conselho atual substituirá estas reescritas. A resposta original voltará a aparecer na conversa."
 }

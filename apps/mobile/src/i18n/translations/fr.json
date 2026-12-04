@@ -5943,5 +5943,18 @@
   "7703d0d4b0cf358c": "Ajouter un modèle",
   "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing.",
   "5965b96c7e7ec5f9": "Déplacer vers un projet…",
-  "936ec45c4d5f5f94": "{count, plural, one {Suit {count} fil} other {Suit {count} fils}}"
+  "936ec45c4d5f5f94": "{count, plural, one {Suit {count} fil} other {Suit {count} fils}}",
+  "000646e27e304b8b": "Ouvrir la discussion parallèle",
+  "07b0425f7dfcf908": "Coût estimé de l’API {amount}",
+  "0f2626c42af4742d": "Régénérer les réécritures ?",
+  "39f468548bee7179": "Réécriture {number}",
+  "5069db9e2ecaaa7e": "Régénérer les réécritures",
+  "5a3a124ee14e9dfe": "Répondre",
+  "89a493d9a81c816e": "Démarrage du conseil de réécriture…",
+  "aecfb2d2ad0ef72b": "Nom de la consigne (facultatif)",
+  "cca581a8b1b62f01": "Cette discussion parallèle n’est plus disponible.",
+  "dad2b61f54759633": "Régénérer",
+  "db4aac84233ac2fc": "Dans le fil",
+  "ddbbefc44ac3fb9f": "Chargement de la discussion parallèle…",
+  "f6da6d736a965155": "Le conseil actuel remplacera ces réécritures. La réponse d’origine réapparaîtra dans le fil."
 }

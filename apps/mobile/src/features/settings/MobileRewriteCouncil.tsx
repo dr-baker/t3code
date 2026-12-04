@@ -3,6 +3,7 @@ import {
   DEFAULT_REWRITE_PROMPT,
   DEFAULT_REWRITE_PROMPT_SETTINGS,
   REWRITE_PROMPT_MAX_LENGTH,
+  REWRITE_PROMPT_NAME_MAX_LENGTH,
   readCustomRewritePrompt,
   resolveRewritePrompt,
   selectRewritePromptMode,
@@ -12,7 +13,7 @@ import {
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useState, type ComponentProps, type Dispatch, type SetStateAction } from "react";
+import { useState, type ComponentProps } from "react";
 import { getProviderOptionDescriptors, rewriteCouncilSeats } from "@t3tools/shared/model";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -45,12 +46,13 @@ export function MobileRewriteCouncil({
   const [openEntry, setOpenEntry] = useState<string | null>(null);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const supportsPrompts = config?.environment.capabilities.rewritePrompts === true;
+  const supportsPromptNames = config?.environment.capabilities.rewritePromptNames === true;
   const supportsSeatIds = config?.environment.capabilities.rewriteCouncilSeatIds === true;
   const usesSharedCustom = readCustomRewritePrompt(prompt) !== undefined;
   const loadBuiltIn = gt("Load built-in text");
   const inheritedPrompt = {
     text: resolveRewritePrompt(prompt),
-    label: usesSharedCustom ? gt("Shared prompt") : gt("Built-in prompt"),
+    label: usesSharedCustom ? (prompt.name ?? gt("Shared prompt")) : gt("Built-in prompt"),
     loadLabel: usesSharedCustom ? gt("Load shared text") : loadBuiltIn,
   };
   const sharedDraft = useRewritePromptDraft(prompt);
@@ -99,6 +101,7 @@ export function MobileRewriteCouncil({
             options={options}
             modelActions={actions}
             inheritedPrompt={supportsPrompts ? inheritedPrompt : null}
+            supportsPromptNames={supportsPromptNames}
             expanded={openEntry === key}
             disabled={councilDisabled}
             onSelect={(key) => select(key, index)}
@@ -133,6 +136,7 @@ export function MobileRewriteCouncil({
           fallback={DEFAULT_REWRITE_PROMPT}
           loadLabel={loadBuiltIn}
           {...sharedDraft}
+          supportsPromptNames={supportsPromptNames}
           disabled={promptDisabled}
           onChange={(rewritePrompt) => onChange({ rewritePrompt })}
         />
@@ -148,6 +152,7 @@ function MobileRewriteCouncilMember({
   options,
   modelActions,
   inheritedPrompt,
+  supportsPromptNames,
   expanded,
   disabled,
   onSelect,
@@ -161,6 +166,7 @@ function MobileRewriteCouncilMember({
   options: ReturnType<typeof buildModelOptions>;
   modelActions: ComponentProps<typeof Menu>["actions"];
   inheritedPrompt: { text: string; label: string; loadLabel: string } | null;
+  supportsPromptNames: boolean;
   expanded: boolean;
   disabled: boolean;
   onSelect: (key: string) => void;
@@ -181,7 +187,7 @@ function MobileRewriteCouncilMember({
   const custom = readCustomRewritePrompt(prompt) !== undefined;
   const draft = useRewritePromptDraft(prompt);
   const unsaved = !expanded && draft.dirty ? gt("Unsaved") : null;
-  const source = custom ? gt("Custom prompt") : (inheritedPrompt?.label ?? "");
+  const source = custom ? (prompt.name ?? gt("Custom prompt")) : (inheritedPrompt?.label ?? "");
   return (
     <View className={index === 0 ? "gap-2" : "gap-2 border-t border-border pt-2"}>
       <View className="flex-row flex-wrap items-center gap-2">
@@ -270,6 +276,7 @@ function MobileRewriteCouncilMember({
             fallback={inheritedPrompt.text}
             loadLabel={inheritedPrompt.loadLabel}
             {...draft}
+            supportsPromptNames={supportsPromptNames}
             previewInherited
             disabled={disabled}
             onChange={(prompt) => onChange({ ...seat, prompt })}
@@ -286,20 +293,23 @@ function CouncilMenu({ disabled, ...props }: ComponentProps<typeof Menu> & { dis
 
 function useRewritePromptDraft(prompt: RewritePromptSettings) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const { customInstructions } = prompt;
+  const name = prompt.name ?? "";
   if (draft !== null && (draft === customInstructions || prompt.mode === "default")) setDraft(null);
+  if (nameDraft !== null && (nameDraft === name || prompt.mode === "default")) setNameDraft(null);
   const dirty =
-    prompt.mode === "custom" && draft !== null && draft.trim() !== customInstructions.trim();
-  return { draft, setDraft, dirty };
+    prompt.mode === "custom" &&
+    ((draft ?? customInstructions).trim() !== customInstructions.trim() ||
+      (nameDraft ?? name).trim() !== name);
+  return { draft, setDraft, nameDraft, setNameDraft, dirty };
 }
 
-type MobileRewritePromptControl = {
+type MobileRewritePromptControl = ReturnType<typeof useRewritePromptDraft> & {
   prompt: RewritePromptSettings;
   fallback: string;
   loadLabel: string;
-  draft: string | null;
-  setDraft: Dispatch<SetStateAction<string | null>>;
-  dirty: boolean;
+  supportsPromptNames: boolean;
   disabled: boolean;
   onChange: (prompt: RewritePromptSettings) => void;
 };
@@ -370,13 +380,28 @@ function MobileRewritePromptEditor({
   onChange,
   draft,
   setDraft,
+  nameDraft,
+  setNameDraft,
+  supportsPromptNames,
   dirty,
 }: MobileRewritePromptControl) {
   const gt = useGT();
   const value = prompt.customInstructions;
   const text = (draft ?? value).trim();
+  const name = (nameDraft ?? prompt.name ?? "").trim();
   return (
     <View className="gap-2 px-3 pb-3">
+      {supportsPromptNames ? (
+        <AppTextInput
+          accessibilityLabel={gt("Prompt name (optional)")}
+          className="min-h-10 rounded-xl bg-subtle px-3 py-2 text-base text-foreground"
+          editable={!disabled}
+          maxLength={REWRITE_PROMPT_NAME_MAX_LENGTH}
+          value={nameDraft ?? prompt.name ?? ""}
+          placeholder={gt("Prompt name (optional)")}
+          onChangeText={setNameDraft}
+        />
+      ) : null}
       <AppTextInput
         accessibilityLabel={gt("Custom rewrite prompt")}
         className="min-h-28 rounded-xl bg-subtle px-3 py-2 text-base text-foreground"
@@ -409,7 +434,12 @@ function MobileRewritePromptEditor({
           disabled={disabled || text.length === 0 || !dirty}
           onPress={() => {
             setDraft(text);
-            onChange({ mode: "custom", customInstructions: text });
+            setNameDraft(name);
+            onChange({
+              mode: "custom",
+              customInstructions: text,
+              ...(supportsPromptNames ? { name: name || null } : {}),
+            });
           }}
         />
       </View>

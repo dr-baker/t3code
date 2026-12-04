@@ -5930,5 +5930,18 @@
   "7703d0d4b0cf358c": "添加模型",
   "7e1ad2feb0a6df84": "Estimated API cost for this turn, including cache and speed pricing.",
   "5965b96c7e7ec5f9": "移至项目…",
-  "936ec45c4d5f5f94": "正在关注 {count} 个会话"
+  "936ec45c4d5f5f94": "正在关注 {count} 个会话",
+  "000646e27e304b8b": "打开旁支对话",
+  "07b0425f7dfcf908": "预估 API 费用 {amount}",
+  "0f2626c42af4742d": "重新生成改写？",
+  "39f468548bee7179": "改写 {number}",
+  "5069db9e2ecaaa7e": "重新生成改写",
+  "5a3a124ee14e9dfe": "回复",
+  "89a493d9a81c816e": "正在启动改写委员会…",
+  "aecfb2d2ad0ef72b": "提示词名称（可选）",
+  "cca581a8b1b62f01": "此旁支对话已不可用。",
+  "dad2b61f54759633": "重新生成",
+  "db4aac84233ac2fc": "已用于对话",
+  "ddbbefc44ac3fb9f": "正在加载旁支对话…",
+  "f6da6d736a965155": "当前委员会将替换这些改写。对话中会重新显示原始回答。"
 }

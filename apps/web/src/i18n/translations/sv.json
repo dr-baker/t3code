@@ -13580,5 +13580,11 @@
   "03aec8ac4657dc14": "Automatic behavior after inactivity",
   "1845506d112c09da": "Set up council",
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
-  "457336b1f54b1a84": "Tona ned fästa ikoner efter"
+  "457336b1f54b1a84": "Tona ned fästa ikoner efter",
+  "5069db9e2ecaaa7e": "Generera omskrivningar igen",
+  "83195bd2952b5239": "Generera omskrivningar igen",
+  "aa7dfddfad448b61": "Generera omskrivningar igen?",
+  "aecfb2d2ad0ef72b": "Promptnamn (valfritt)",
+  "ec8c51e30c020181": "Det nuvarande rådet ersätter omskrivningarna. Ursprungssvaret visas igen i tråden.",
+  "f1b20923096a555b": "Generera igen"
 }

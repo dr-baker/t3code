@@ -13573,5 +13573,11 @@
   "03aec8ac4657dc14": "Automatic behavior after inactivity",
   "1845506d112c09da": "Set up council",
   "38efff97ecb23cb7": "Settle threads when their pull requests merge. Closed pull requests also settle automatically.",
-  "457336b1f54b1a84": "Griser les icônes épinglées après"
+  "457336b1f54b1a84": "Griser les icônes épinglées après",
+  "5069db9e2ecaaa7e": "Régénérer les réécritures",
+  "83195bd2952b5239": "Régénérer les réécritures",
+  "aa7dfddfad448b61": "Régénérer les réécritures ?",
+  "aecfb2d2ad0ef72b": "Nom de la consigne (facultatif)",
+  "ec8c51e30c020181": "Le conseil actuel remplacera ces réécritures. La réponse d’origine réapparaîtra dans le fil.",
+  "f1b20923096a555b": "Régénérer"
 }
