@@ -12,7 +12,7 @@ export function PaneSheet({ children, ...props }: PaneSheetProps) {
   return (
     <FormSheet {...props} prefersGrabberVisible nativeContainerStyle={containerStyle}>
       <BottomSheetContext value>
-        <View collapsable={false} className="flex-1 bg-sheet">
+        <View collapsable={false} className="absolute inset-0 bg-sheet">
           {children}
         </View>
       </BottomSheetContext>
