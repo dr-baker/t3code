@@ -5948,5 +5948,6 @@
   "3bed9d03a24ee950": "Bezpośrednio: {amount}",
   "d0b5b25adaf748dd": "Wersje odpowiedzi ({count}): {amount}",
   "7703d0d4b0cf358c": "Dodaj model",
-  "7e1ad2feb0a6df84": "Szacunkowy koszt API tej tury z uwzględnieniem pamięci podręcznej i stawek za szybkość."
+  "7e1ad2feb0a6df84": "Szacunkowy koszt API tej tury z uwzględnieniem pamięci podręcznej i stawek za szybkość.",
+  "f65618f9382655a7": "Przypięte wątki na górze"
 }

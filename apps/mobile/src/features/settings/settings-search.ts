@@ -97,6 +97,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg("pinned projects", { $context: "settings search keyword" }),
   ],
   SettingsOrganization: [
+    msg("Pinned threads at top"),
     msg("language", { $context: "settings search keyword" }),
     msg("locale", { $context: "settings search keyword" }),
     msg("translation", { $context: "settings search keyword" }),

@@ -4597,6 +4597,7 @@
   "8f4c65f679c5c2ae": "Opens this agent's thread",
   "bf1748c788d31e19": "Opens a read-only view of this agent's thread on {label}",
   "4c0433f2ec281a32": "No agents in this turn.",
+  "f65618f9382655a7": "Pinned threads at top",
   "5ac48d6092dee115": "Pinned",
   "df36626cdb914078": "Active",
   "586ef142b4ee87e8": "Snoozed",

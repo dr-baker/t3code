@@ -56,6 +56,7 @@ import {
   providerInstanceNameLabel,
 } from "../../components/ProviderIcon";
 import { useNowAfter } from "../../lib/clock";
+import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { copyThreadReference } from "../../lib/copyThreadReference";
@@ -500,25 +501,74 @@ export const ThreadListV2WorkingShelfHeader = memo(function ThreadListV2WorkingS
   return <ThreadListV2ShelfHeader {...props} kind="working" />;
 });
 
-export const ThreadListV2PinnedShelfHeader = memo(function ThreadListV2PinnedShelfHeader(
-  props: ThreadListV2ShelfHeaderProps,
+export const ThreadListV2PinnedShelf = memo(function ThreadListV2PinnedShelf(
+  props: ThreadListV2ShelfHeaderProps & {
+    readonly preview: readonly EnvironmentThreadShell[];
+    readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
+    readonly selectedThreadKey: string | null;
+    readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
+  },
 ) {
   const gt = useGT();
   const m = useMessages();
   const label = m(msg("Pinned", { $context: "thread list section" }));
   const countedLabel = gt("{label} ({count})", { label, count: props.count });
   return (
-    <ThreadListV2Section
-      label={props.expanded ? label : countedLabel}
-      pane={props.pane}
-      className="min-h-[44px] android:min-h-[48px]"
-      disclosure={{
-        expanded: props.expanded,
-        disabled: props.disabled,
-        onToggle: props.onToggle,
-        accessibilityLabel: countedLabel,
-      }}
-    />
+    <View>
+      <ThreadListV2Section
+        label={props.expanded ? label : countedLabel}
+        pane={props.pane}
+        className="min-h-[44px] android:min-h-[48px]"
+        disclosure={{
+          expanded: props.expanded,
+          disabled: props.disabled,
+          onToggle: props.onToggle,
+          accessibilityLabel: countedLabel,
+        }}
+      />
+      {props.preview.length > 0 && (
+        <View
+          className={cn(
+            "mb-2 flex-row flex-wrap gap-1.5",
+            props.pane === "sidebar" ? "px-3" : "px-5",
+          )}
+        >
+          {props.preview.map((thread) => {
+            const key = scopedThreadKey(thread.environmentId, thread.id);
+            const project = props.projectByKey.get(
+              scopedProjectKey(thread.environmentId, thread.projectId),
+            );
+            const selected = key === props.selectedThreadKey;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={thread.title}
+                accessibilityState={{ selected }}
+                className={cn(
+                  "size-[44px] items-center justify-center rounded-xl active:opacity-70 android:size-[48px]",
+                  selected ? "bg-primary/15" : "bg-subtle",
+                )}
+                onPress={() => props.onSelectThread(thread)}
+              >
+                {project ? (
+                  <ProjectFavicon
+                    environmentId={thread.environmentId}
+                    faviconPath={project.faviconPath}
+                    projectIcon={project.projectIcon}
+                    size={22}
+                    projectTitle={project.title}
+                    workspaceRoot={project.workspaceRoot}
+                  />
+                ) : (
+                  <SymbolView name="pin" size={18} tintColorClassName="accent-foreground-muted" />
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
   );
 });
 
@@ -1232,7 +1282,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ? [
             {
               id: "move-project",
-              title: "Move to project…",
+              title: gt("Move to project…"),
               image: "folder",
               attributes: {
                 disabled: !threadCanArchive(thread.runtime) || projectMoveTargets.length === 0,
@@ -1606,6 +1656,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   };
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
+  const watchingCount = thread.threadWatches?.filter((watch) => !watch.ended).length ?? 0;
   const cardContent = (
     <ThreadRowLines
       content={rowItemContent}
@@ -1624,19 +1675,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       }
       topTrailing={
         <>
-          {(thread.threadWatches?.filter((watch) => !watch.ended).length ?? 0) > 0 ? (
+          {watchingCount > 0 ? (
             <View
               className="flex-row items-center gap-1"
-              accessibilityLabel={`Watching ${thread.threadWatches?.filter((watch) => !watch.ended).length} threads`}
+              accessibilityLabel={gt(
+                "{count, plural, one {Watching {count} thread} other {Watching {count} threads}}",
+                { count: watchingCount },
+              )}
             >
               <SymbolView
                 name="eye"
                 size={12}
                 tintColorClassName={rowAppearance.mutedIconTintClassName}
               />
-              <Text className="text-xs text-foreground-muted">
-                {thread.threadWatches?.filter((watch) => !watch.ended).length}
-              </Text>
+              <Text className="text-xs text-foreground-muted">{watchingCount}</Text>
             </View>
           ) : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 
+import { DEFAULT_MOBILE_PINNED_PLACEMENT } from "../../persistence/mobile-preferences";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -55,6 +56,9 @@ export function useThreadListV2ShelfPreferences() {
   return {
     loaded,
     pinnedShelfExpanded,
+    pinnedPlacement:
+      (loaded ? preferencesResult.value.threadListPinnedPlacement : undefined) ??
+      DEFAULT_MOBILE_PINNED_PLACEMENT,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,

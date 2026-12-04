@@ -508,33 +508,58 @@ describe("buildThreadListV2Items", () => {
         makeThread({ id: ThreadId.make(key), title: key, pinnedAt: NOW, pinOrderKey: key }),
       ),
     ];
-    const build = (updatedThreads: typeof threads, expanded = false, searchQuery = "") =>
+    const build = (
+      updatedThreads: typeof threads,
+      expanded = false,
+      searchQuery = "",
+      placement: "top" | "bottom" = "top",
+    ) =>
       buildThreadListV2Items({
         threads: updatedThreads,
         environmentId: null,
         searchQuery,
         now: NOW,
         pinnedShelfExpanded: expanded,
+        pinnedPlacement: placement,
       });
     const ids = (layout: ReturnType<typeof build>) => layout.items.map((row) => row.thread.id);
     const attention = build(threads);
-    expect(attention.pinnedShelf).toEqual({ index: 2, count: 3 });
-    expect(ids(attention)).toEqual(["needs-input", "active", "b", "c"]);
+    expect(attention.pinnedShelf).toMatchObject({ index: 0, count: 3 });
+    expect(attention.pinnedShelf?.preview.map((thread) => thread.id)).toEqual(["b", "c", "d"]);
+    expect(ids(attention)).toEqual(["needs-input", "active"]);
     expect(attention.items[0]?.pinned).toBe(true);
-    expect(
-      buildThreadListV2ListItems({ ...attention, pendingTasks: [] }).map((item) => item.key),
-    ).toEqual([
+    const listItems = buildThreadListV2ListItems({ ...attention, pendingTasks: [] });
+    expect(listItems.map((item) => item.key)).toEqual([
+      "v2-pinned-shelf",
       "v2-thread:environment-1:needs-input",
       "v2-thread:environment-1:active",
-      "v2-pinned-shelf",
-      "v2-thread:environment-1:b",
-      "v2-thread:environment-1:c",
     ]);
+    expect(threadJumpTarget(listItems, "thread.jump.1")).toMatchObject({
+      type: "v2-pinned-icon",
+      thread: { id: "b" },
+    });
+    expect(threadJumpTarget(listItems, "thread.jump.4")).toMatchObject({
+      type: "v2-thread",
+      item: { thread: { id: "needs-input" } },
+    });
     const acknowledged = threads.map((thread) =>
       thread === pin ? { ...pin, lastVisitedAt: NOW } : thread,
     );
-    expect(ids(build(acknowledged))).toEqual(["active", "needs-input", "b"]);
-    expect(ids(build(acknowledged, true))).toEqual(["active", "needs-input", "b", "c", "d"]);
+    expect(build(acknowledged).pinnedShelf?.preview.map((thread) => thread.id)).toEqual([
+      "needs-input",
+      "b",
+      "c",
+      "d",
+    ]);
+    expect(ids(build(acknowledged, true))).toEqual(["needs-input", "b", "c", "d", "active"]);
+    expect(ids(build(acknowledged, true, "", "bottom"))).toEqual([
+      "active",
+      "needs-input",
+      "b",
+      "c",
+      "d",
+    ]);
+    expect(build(acknowledged, false, "", "bottom").pinnedShelf?.index).toBe(1);
     expect(ids(build(acknowledged, false, "d"))).toContain("d");
   });
 

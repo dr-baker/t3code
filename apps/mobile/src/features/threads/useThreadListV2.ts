@@ -83,6 +83,7 @@ export function useThreadListV2(input: {
   readonly pendingOrder: LayoutInput["pendingOrder"];
   readonly shelfPreferencesLoaded: boolean;
   readonly pinnedShelfExpanded: boolean;
+  readonly pinnedPlacement: NonNullable<LayoutInput["pinnedPlacement"]>;
   readonly workingShelfEnabled: boolean;
   readonly workingShelfExpanded: boolean;
   readonly snoozedShelfExpanded: boolean;
@@ -169,6 +170,7 @@ export function useThreadListV2(input: {
         settledLimit: input.settledLimit,
         now: layoutTime,
         pinnedShelfExpanded: input.pinnedShelfExpanded,
+        pinnedPlacement: input.pinnedPlacement,
         workingShelfEnabled,
         workingShelfExpanded: input.workingShelfExpanded,
         inboxReturnAt: inbox.returnedAt,
@@ -202,6 +204,7 @@ export function useThreadListV2(input: {
       input.settledLimit,
       layoutTime,
       input.pinnedShelfExpanded,
+      input.pinnedPlacement,
       workingShelfEnabled,
       input.workingShelfExpanded,
       inbox.returnedAt,

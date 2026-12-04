@@ -37,7 +37,11 @@ import {
   sortSettledThreads,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { isListedThreadLineage, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS, type SnoozePresetSetting } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type ClientSettings,
+  type SnoozePresetSetting,
+} from "@t3tools/contracts/settings";
 import type { MenuAction } from "@react-native-menu/menu";
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";
@@ -266,6 +270,8 @@ export function threadListV2LayoutTime(input: {
   return new Date(previousWakeAt ?? (nextWakeAt === undefined ? 0 : nextWakeAt - 1)).toISOString();
 }
 
+const PINNED_ICON_PREVIEW_COUNT = 4;
+
 export const THREAD_LIST_V2_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_V2_SETTLED_PAGE_COUNT = 25;
 
@@ -475,7 +481,11 @@ export interface ThreadListV2Item {
 
 export interface ThreadListV2Layout {
   readonly items: ThreadListV2Item[];
-  readonly pinnedShelf: { readonly index: number; readonly count: number } | null;
+  readonly pinnedShelf: {
+    readonly index: number;
+    readonly count: number;
+    readonly preview: readonly EnvironmentThreadShell[];
+  } | null;
   readonly hiddenSettledCount: number;
   /** The settled rows the shelf may list, before its visible limit. */
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
@@ -522,6 +532,7 @@ export interface ThreadListV2WorkingShelfListItem {
 }
 
 export interface ThreadListV2PinnedShelfListItem {
+  readonly preview: readonly EnvironmentThreadShell[];
   readonly type: "v2-pinned-shelf";
   readonly key: "v2-pinned-shelf";
   readonly count: number;
@@ -601,6 +612,8 @@ export function threadListV2ListItemsAreEqual(
     case "v2-pinned-shelf":
       return (
         previous.type === "v2-pinned-shelf" &&
+        previous.preview.length === item.preview.length &&
+        item.preview.every((thread, index) => thread === previous.preview[index]) &&
         previous.count === item.count &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
@@ -729,6 +742,7 @@ export function buildThreadListV2ListItems(input: {
       type: "v2-pinned-shelf",
       key: "v2-pinned-shelf",
       count: input.pinnedShelf.count,
+      preview: input.pinnedShelf.preview,
       expanded: input.pinnedShelfExpanded === true,
       disabled: shelfDisabled,
     });
@@ -810,6 +824,7 @@ export function buildThreadListV2Items(input: {
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly settledLimit?: number;
   readonly now: string;
+  readonly pinnedPlacement?: ClientSettings["sidebarPinnedPlacement"];
   readonly pinnedShelfExpanded?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly workingShelfExpanded?: boolean;
@@ -1009,21 +1024,20 @@ export function buildThreadListV2Items(input: {
       pinnedThreadNeedsAttention(thread, now);
     (popsOut ? attentionPins : restingPins).push(thread);
   }
-  const visiblePins =
-    input.pinnedShelfExpanded === false
-      ? restingPins.filter(
-          (thread, index) =>
-            index < DEFAULT_CLIENT_SETTINGS.sidebarPinnedMaxRows ||
-            `${thread.environmentId}:${thread.id}` === selectedThreadKey,
-        )
-      : restingPins;
+  const collapsed = input.pinnedShelfExpanded === false;
+  const pinnedFirst = !hasPinnedShelf || input.pinnedPlacement === "top";
+  const visiblePins = collapsed ? [] : restingPins;
   const activeRows = [...attentionPins, ...orderedActive];
   const pinnedShelf =
     hasPinnedShelf && restingPins.length > 0
-      ? { index: activeRows.length, count: restingPins.length }
+      ? {
+          index: pinnedFirst ? 0 : activeRows.length,
+          count: restingPins.length,
+          preview: collapsed ? restingPins.slice(0, PINNED_ICON_PREVIEW_COUNT) : [],
+        }
       : null;
   const items: ThreadListV2Item[] = (
-    hasPinnedShelf ? [...activeRows, ...visiblePins] : [...visiblePins, ...activeRows]
+    pinnedFirst ? [...visiblePins, ...activeRows] : [...activeRows, ...visiblePins]
   ).map((thread) => ({
     thread,
     variant: "card",

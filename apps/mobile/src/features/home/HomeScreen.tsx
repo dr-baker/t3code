@@ -82,7 +82,7 @@ import {
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
   ThreadListV2WorkingShelfHeader,
-  ThreadListV2PinnedShelfHeader,
+  ThreadListV2PinnedShelf,
 } from "../threads/thread-list-v2-items";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
@@ -403,6 +403,7 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     pinnedShelfExpanded,
+    pinnedPlacement,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
@@ -449,6 +450,7 @@ export function HomeScreen(props: HomeScreenProps) {
     pendingOrder,
     shelfPreferencesLoaded,
     pinnedShelfExpanded,
+    pinnedPlacement,
     workingShelfEnabled,
     workingShelfExpanded,
     snoozedShelfExpanded,
@@ -514,11 +516,16 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     if (item.type === "v2-pinned-shelf") {
       return (
-        <ThreadListV2PinnedShelfHeader
+        <ThreadListV2PinnedShelf
           count={item.count}
+          preview={item.preview}
+          projectByKey={projectByKey}
+          selectedThreadKey={selectedThreadKey}
+          onSelectThread={selectThread}
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={togglePinnedShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
         />
       );
     }

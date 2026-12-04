@@ -45,7 +45,7 @@ Working folders, files, provider conversations, and thread links stay in place. 
 
 On web and desktop, set **Settings → General → Sidebar → Pinned threads position** to place the pinned drawer above or below Active. By default, a pinned thread that needs attention appears in Active and returns to its saved position once handled. Turn off **Pop out ready pins** to keep it in the drawer.
 
-On mobile, tap **Pinned** to expand or collapse the shelf below the main list. Pins that need attention appear in the main list and return to their saved spot when handled.
+On mobile, tap **Pinned** to switch between icons and full rows. Tap an icon to open its thread. Use **Settings → General → Pinned threads at top** to move the shelf. Pins that need attention appear in the main list and return to their saved spot when handled.
 
 ### Working section (beta)
 

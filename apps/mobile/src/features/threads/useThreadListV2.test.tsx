@@ -56,6 +56,7 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     pendingOrder: null,
     shelfPreferencesLoaded: true,
     pinnedShelfExpanded: false,
+    pinnedPlacement: "top",
     workingShelfEnabled: true,
     workingShelfExpanded: false,
     snoozedShelfExpanded: false,

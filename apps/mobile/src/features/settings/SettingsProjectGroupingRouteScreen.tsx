@@ -13,6 +13,8 @@ import {
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { DEFAULT_MOBILE_PINNED_PLACEMENT } from "../../persistence/mobile-preferences";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { LanguageSettingsSection } from "./SettingsLanguageRouteScreen";
 import { NewThreadSettingsSection, WorkingSectionSettings } from "./ThreadSettingsSections";
@@ -46,6 +48,10 @@ export function SettingsProjectGroupingRouteScreen() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
+  const pinnedPlacement =
+    (AsyncResult.isSuccess(preferencesResult)
+      ? preferencesResult.value.threadListPinnedPlacement
+      : undefined) ?? DEFAULT_MOBILE_PINNED_PLACEMENT;
   const selectedMode = AsyncResult.isSuccess(preferencesResult)
     ? resolveMobileProjectGroupingSettings(preferencesResult.value).sidebarProjectGroupingMode
     : null;
@@ -74,6 +80,17 @@ export function SettingsProjectGroupingRouteScreen() {
               }}
             />
           ))}
+        </SettingsSection>
+        <SettingsSection title={m(msg("Pinned", { $context: "thread list section" }))}>
+          <SettingsSwitchRow
+            icon="pin"
+            label={gt("Pinned threads at top")}
+            value={pinnedPlacement === "top"}
+            disabled={!preferencesReady}
+            onValueChange={(atTop) => {
+              void savePreferences({ threadListPinnedPlacement: atTop ? "top" : "bottom" });
+            }}
+          />
         </SettingsSection>
         <WorkingSectionSettings />
         <NewThreadSettingsSection />

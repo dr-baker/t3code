@@ -73,7 +73,7 @@ import {
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
   ThreadListV2WorkingShelfHeader,
-  ThreadListV2PinnedShelfHeader,
+  ThreadListV2PinnedShelf,
 } from "./thread-list-v2-items";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -265,6 +265,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfEnabled,
     workingShelfExpanded,
     pinnedShelfExpanded,
+    pinnedPlacement,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
@@ -311,6 +312,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pendingOrder,
     shelfPreferencesLoaded,
     pinnedShelfExpanded,
+    pinnedPlacement,
     workingShelfEnabled,
     workingShelfExpanded,
     snoozedShelfExpanded,
@@ -526,8 +528,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }
       case "v2-pinned-shelf":
         return (
-          <ThreadListV2PinnedShelfHeader
+          <ThreadListV2PinnedShelf
             count={item.count}
+            preview={item.preview}
+            projectByKey={projectByKey}
+            selectedThreadKey={selectedThreadKey}
+            onSelectThread={handleSelectThread}
             disabled={item.disabled}
             expanded={item.expanded}
             onToggle={togglePinnedShelf}
