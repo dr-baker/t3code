@@ -195,33 +195,33 @@ function useMobileRewritesController(threadRef: ScopedThreadRef) {
     pendingSession.current = submittedSession;
     setBusy(true);
     setError("");
-    try {
-      const result = await dispatch({
-        environmentId: threadRef.environmentId,
-        input: {
-          ...action,
-          commandId: CommandId.make(uuidv4()),
-          threadId: threadRef.threadId,
-          runId,
-          createdBy: "user",
-          creationSource: "mobile",
-        },
-      });
-      if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
-      if (session.current !== submittedSession) return false;
-      if (action.type === "thread.rewrites.select") {
-        setReader((current) => (current === "open" ? "closing" : current));
-      }
-      return true;
-    } catch (cause) {
-      if (session.current === submittedSession) {
-        setError(cause instanceof Error ? cause.message : String(cause));
-      }
+    const failure = await dispatch({
+      environmentId: threadRef.environmentId,
+      input: {
+        ...action,
+        commandId: CommandId.make(uuidv4()),
+        threadId: threadRef.threadId,
+        runId,
+        createdBy: "user",
+        creationSource: "mobile",
+      },
+    }).then(
+      (result) =>
+        AsyncResult.isFailure(result) ? { cause: squashAtomCommandFailure(result) } : null,
+      (cause: unknown) => ({ cause }),
+    );
+    if (pendingSession.current === submittedSession) pendingSession.current = null;
+    if (session.current !== submittedSession) return false;
+    setBusy(false);
+    if (failure) {
+      const { cause } = failure;
+      setError(cause instanceof Error ? cause.message : String(cause));
       return false;
-    } finally {
-      if (pendingSession.current === submittedSession) pendingSession.current = null;
-      if (session.current === submittedSession) setBusy(false);
     }
+    if (action.type === "thread.rewrites.select") {
+      setReader((current) => (current === "open" ? "closing" : current));
+    }
+    return true;
   }
 
   return {
@@ -391,7 +391,7 @@ function MobileRewritesReader(
       onDismiss={dismissed}
       onNativeDismiss={dismissed}
     >
-      <View className="flex-1" style={{ paddingBottom: insets.bottom }}>
+      <View style={{ flex: 1, paddingBottom: insets.bottom }}>
         <SheetHeader
           presentation="inline"
           title={gt("Rewrites")}
@@ -433,24 +433,26 @@ function MobileRewritesReader(
             </ScrollView>
           </View>
         ) : null}
-        <ScrollView key={current?.threadId ?? "original"} className="flex-1 px-4">
-          <View className="py-3">
-            {current && !currentShell ? (
-              <Text className="text-foreground-secondary">
-                {hasShellSnapshot
-                  ? gt("This side chat is no longer available.")
-                  : gt("Loading side chat…")}
-              </Text>
-            ) : (
-              <MobileAnswer
-                {...props}
-                threadRef={currentRef ?? threadRef}
-                runId={current?.runId ?? runId}
-              />
-            )}
-          </View>
-        </ScrollView>
-        <View className="gap-2 border-t border-border px-4 pt-3 pb-2">
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <ScrollView key={current?.threadId ?? "original"} className="px-4" style={{ flex: 1 }}>
+            <View className="py-3">
+              {current && !currentShell ? (
+                <Text className="text-foreground-secondary">
+                  {hasShellSnapshot
+                    ? gt("This side chat is no longer available.")
+                    : gt("Loading side chat…")}
+                </Text>
+              ) : (
+                <MobileAnswer
+                  {...props}
+                  threadRef={currentRef ?? threadRef}
+                  runId={current?.runId ?? runId}
+                />
+              )}
+            </View>
+          </ScrollView>
+        </View>
+        <View className="gap-2 border-t border-border px-4 pt-3 pb-2" style={{ flexShrink: 0 }}>
           {error ? (
             <Text accessibilityRole="alert" className="text-danger-foreground">
               {error}
