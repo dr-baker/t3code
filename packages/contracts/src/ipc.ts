@@ -1146,6 +1146,12 @@ export interface DesktopBridge {
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   onTrackpadScrollPhase: (listener: (phase: TrackpadScrollPhase) => void) => () => void;
+  captureWindowRect?: (rect: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) => Promise<Uint8Array | null>;
   /**
    * Renderer `window.focus()` cannot raise an Electron window, and on Wayland
    * only the main process can spend a notification click's activation token.

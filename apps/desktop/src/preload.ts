@@ -138,6 +138,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_PHASE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_PHASE_CHANNEL, handler);
   },
+  captureWindowRect: (rect) => ipcRenderer.invoke(IpcChannels.CAPTURE_WINDOW_RECT_CHANNEL, rect),
   onTrackpadScrollEnd: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);

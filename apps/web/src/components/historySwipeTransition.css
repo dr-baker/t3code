@@ -1,3 +1,46 @@
+[data-history-swipe-backdrop] {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-history-swipe-backdrop] > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+  will-change: transform;
+}
+
+[data-history-swipe-scrim] {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0);
+  pointer-events: none;
+  will-change: opacity;
+}
+
+[data-history-swipe-dragging] {
+  position: relative;
+  z-index: 1;
+  will-change: transform;
+}
+
+[data-history-swipe-dragging="back"] {
+  box-shadow:
+    -10px 0 28px rgb(0 0 0 / 0.16),
+    -1px 0 0 rgb(0 0 0 / 0.08);
+}
+
+[data-history-swipe-dragging="forward"] {
+  box-shadow:
+    10px 0 28px rgb(0 0 0 / 0.16),
+    1px 0 0 rgb(0 0 0 / 0.08);
+}
+
 [data-history-swipe] {
   --history-swipe-remainder: calc(100% - var(--history-swipe-offset));
 }
@@ -12,6 +55,14 @@
   --history-swipe-enter: var(--history-swipe-remainder);
   --history-swipe-exit: calc(-1 * var(--history-swipe-remainder));
   --history-swipe-old-clip: inset(0 var(--history-swipe-offset) 0 0);
+}
+
+[data-history-swipe-peek="true"][data-history-swipe="back"] {
+  --history-swipe-enter: calc(-0.25 * var(--history-swipe-remainder));
+}
+
+[data-history-swipe-peek="true"][data-history-swipe="forward"] {
+  --history-swipe-enter: calc(0.25 * var(--history-swipe-remainder));
 }
 
 [data-history-swipe]::view-transition-group(root) {
@@ -33,6 +84,14 @@
 
 [data-history-swipe]::view-transition-new(root) {
   animation-name: history-swipe-enter;
+}
+
+[data-history-swipe-peek="true"]::view-transition-old(root) {
+  z-index: 2;
+}
+
+[data-history-swipe-peek="true"]::view-transition-new(root) {
+  z-index: 1;
 }
 
 @keyframes history-swipe-exit {

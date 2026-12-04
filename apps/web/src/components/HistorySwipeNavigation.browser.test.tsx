@@ -1,8 +1,21 @@
-import type { TrackpadScrollPhase } from "@t3tools/contracts";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+} from "@t3tools/client-runtime/state/threads";
+import { EnvironmentId, ThreadId, type TrackpadScrollPhase } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentThreadStateAtom } from "../state/threads";
 import { render, stubGlobal } from "../../test/render";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+import {
+  captureCurrentPaneSnapshot,
+  clearHistorySwipeSnapshots,
+  startHistorySwipeMotion,
+} from "./historySwipeTransition";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
 vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
@@ -239,5 +252,334 @@ describe("HistorySwipeNavigation", () => {
     }
 
     expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);
+  });
+
+  it("warms the adjacent server thread during a swipe and releases immediately on cancel", async () => {
+    navigateHistory.mockReset();
+    const envId = EnvironmentId.make("env-1");
+    const prevThreadId = ThreadId.make("thread-prev");
+    const prevEntry = {
+      key: "prev",
+      index: 0,
+      sameDocument: true,
+      url: `http://localhost/#/${envId}/${prevThreadId}`,
+    };
+    const currentEntry = {
+      key: "current",
+      index: 1,
+      sameDocument: true,
+      url: `http://localhost/#/${envId}/thread-current`,
+    };
+    const entries = [prevEntry, currentEntry];
+    using _navigation = stubGlobal("navigation", {
+      currentEntry,
+      entries: () => entries,
+      canGoBack: true,
+      canGoForward: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const release = vi.fn();
+    using mountSpy = vi.spyOn(appAtomRegistry, "mount").mockReturnValue(release);
+
+    await using screen = await render(<HistorySwipeNavigation />);
+    using _match = vi
+      .spyOn(screen.router!, "matchRoutes")
+      .mockReturnValue([{ params: { environmentId: envId, threadId: prevThreadId } }] as never);
+
+    const panel = screen.container.appendChild(document.createElement("div"));
+    panel.dispatchEvent(new WheelEvent("wheel", { deltaX: -40, bubbles: true, composed: true }));
+
+    expect(mountSpy).toHaveBeenCalledTimes(1);
+    expect(mountSpy).toHaveBeenCalledWith(environmentThreadStateAtom(envId, prevThreadId));
+    expect(release).not.toHaveBeenCalled();
+
+    panel.dispatchEvent(new WheelEvent("wheel", { deltaX: 0, bubbles: true, composed: true }));
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(navigateHistory).not.toHaveBeenCalled();
+  });
+
+  it("waits for a cold thread snapshot before capturing the swipe view transition", async () => {
+    const envId = EnvironmentId.make("env-1");
+    const prevThreadId = ThreadId.make("thread-prev");
+    const prevEntry = {
+      key: "prev",
+      index: 0,
+      sameDocument: true,
+      url: `http://localhost/#/${envId}/${prevThreadId}`,
+    };
+    const currentEntry = {
+      key: "current",
+      index: 1,
+      sameDocument: true,
+      url: `http://localhost/#/${envId}/thread-current`,
+    };
+    const nav = {
+      currentEntry,
+      entries: () => [prevEntry, currentEntry],
+      canGoBack: true,
+      canGoForward: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    using _navigation = stubGlobal("navigation", nav);
+
+    await using screen = await render(<div />);
+    const router = screen.router!;
+    using _match = vi
+      .spyOn(router, "matchRoutes")
+      .mockReturnValue([{ params: { environmentId: envId, threadId: prevThreadId } }] as never);
+
+    const pane = document.createElement("main");
+    pane.dataset.slot = "sidebar-inset";
+    const content = document.createElement("div");
+    content.dataset.historySwipeContent = "";
+    const loader = document.createElement("div");
+    loader.dataset.timelineLoading = "true";
+    content.appendChild(loader);
+    pane.appendChild(content);
+    screen.container.appendChild(pane);
+
+    const skipTransition = vi.fn();
+    let updateSettled = false;
+    (
+      pane as HTMLElement & {
+        startViewTransition?: (update: () => Promise<void> | void) => ViewTransition;
+      }
+    ).startViewTransition = (update) => {
+      const finished = Promise.resolve(update()).then(() => {
+        updateSettled = true;
+      });
+      return {
+        finished,
+        ready: Promise.resolve(),
+        updateCallbackDone: finished,
+        skipTransition,
+      } as unknown as ViewTransition;
+    };
+
+    const targetAtom = environmentThreadStateAtom(envId, prevThreadId);
+    let currentState: AsyncResult.AsyncResult<EnvironmentThreadState, unknown> =
+      AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE);
+    const subscribers = new Set<
+      (value: AsyncResult.AsyncResult<EnvironmentThreadState, unknown>) => void
+    >();
+    using _get = vi
+      .spyOn(appAtomRegistry, "get")
+      .mockImplementation((atom) =>
+        atom === targetAtom ? (currentState as never) : (undefined as never),
+      );
+    using _subscribe = vi
+      .spyOn(appAtomRegistry, "subscribe")
+      .mockImplementation((atom, listener) => {
+        if (atom !== targetAtom) return () => {};
+        const typed = listener as (
+          value: AsyncResult.AsyncResult<EnvironmentThreadState, unknown>,
+        ) => void;
+        subscribers.add(typed);
+        return () => {
+          subscribers.delete(typed);
+        };
+      });
+
+    let emitRendered: (() => void) | undefined;
+    using _routerSub = vi.spyOn(router, "subscribe").mockImplementation((event, listener) => {
+      if (event === "onRendered") emitRendered = () => listener({} as never);
+      return () => {
+        emitRendered = undefined;
+      };
+    });
+
+    const motion = startHistorySwipeMotion(router, "back", 120, 0);
+    expect(motion).not.toBeNull();
+
+    const commitPromise = motion!.commit(() => {
+      nav.currentEntry = prevEntry;
+      emitRendered?.();
+    });
+
+    await Promise.resolve();
+    expect(updateSettled).toBe(false);
+    expect(skipTransition).not.toHaveBeenCalled();
+
+    loader.remove();
+    currentState = AsyncResult.success({
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live",
+      data: Option.none(),
+    });
+    subscribers.forEach((listener) => listener(currentState));
+
+    await commitPromise;
+    expect(updateSettled).toBe(true);
+    expect(skipTransition).not.toHaveBeenCalled();
+  });
+
+  it("skips the swipe view transition promptly if a cold thread misses the render budget", async () => {
+    const envId = EnvironmentId.make("env-1");
+    const prevThreadId = ThreadId.make("thread-prev");
+    const prevEntry = {
+      key: "prev",
+      index: 0,
+      sameDocument: true,
+      url: `http://localhost/#/${envId}/${prevThreadId}`,
+    };
+    const currentEntry = {
+      key: "current",
+      index: 1,
+      sameDocument: true,
+      url: `http://localhost/#/${envId}/thread-current`,
+    };
+    const nav = {
+      currentEntry,
+      entries: () => [prevEntry, currentEntry],
+      canGoBack: true,
+      canGoForward: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    using _navigation = stubGlobal("navigation", nav);
+
+    await using screen = await render(<div />);
+    const router = screen.router!;
+    using _match = vi
+      .spyOn(router, "matchRoutes")
+      .mockReturnValue([{ params: { environmentId: envId, threadId: prevThreadId } }] as never);
+
+    const pane = document.createElement("main");
+    pane.dataset.slot = "sidebar-inset";
+    const content = document.createElement("div");
+    content.dataset.historySwipeContent = "";
+    const loader = document.createElement("div");
+    loader.dataset.timelineLoading = "true";
+    content.appendChild(loader);
+    pane.appendChild(content);
+    screen.container.appendChild(pane);
+
+    const skipTransition = vi.fn();
+    (
+      pane as HTMLElement & {
+        startViewTransition?: (update: () => Promise<void> | void) => ViewTransition;
+      }
+    ).startViewTransition = (update) => {
+      const finished = Promise.resolve(update());
+      return {
+        finished,
+        ready: Promise.resolve(),
+        updateCallbackDone: finished,
+        skipTransition,
+      } as unknown as ViewTransition;
+    };
+
+    const targetAtom = environmentThreadStateAtom(envId, prevThreadId);
+    const loadingState: AsyncResult.AsyncResult<EnvironmentThreadState, unknown> =
+      AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE);
+    using _get = vi
+      .spyOn(appAtomRegistry, "get")
+      .mockImplementation((atom) =>
+        atom === targetAtom ? (loadingState as never) : (undefined as never),
+      );
+    using _subscribe = vi.spyOn(appAtomRegistry, "subscribe").mockReturnValue(() => {});
+
+    let emitRendered: (() => void) | undefined;
+    using _routerSub = vi.spyOn(router, "subscribe").mockImplementation((event, listener) => {
+      if (event === "onRendered") emitRendered = () => listener({} as never);
+      return () => {
+        emitRendered = undefined;
+      };
+    });
+
+    const motion = startHistorySwipeMotion(router, "back", 120, 0);
+    expect(motion).not.toBeNull();
+
+    await motion!.commit(() => {
+      nav.currentEntry = prevEntry;
+      emitRendered?.();
+    });
+
+    expect(skipTransition).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a cached pane snapshot behind the current chat during a swipe and cleans up on cancel", async () => {
+    clearHistorySwipeSnapshots();
+    const envId = EnvironmentId.make("env-1");
+    const prevThreadId = ThreadId.make("thread-prev");
+    const prevPath = `/${envId}/${prevThreadId}`;
+    const currentPath = `/${envId}/thread-current`;
+    const prevEntry = {
+      key: "prev",
+      index: 0,
+      sameDocument: true,
+      url: `http://localhost/#${prevPath}`,
+    };
+    const currentEntry = {
+      key: "current",
+      index: 1,
+      sameDocument: true,
+      url: `http://localhost/#${currentPath}`,
+    };
+    const nav = {
+      currentEntry,
+      entries: () => [prevEntry, currentEntry],
+      canGoBack: true,
+      canGoForward: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    using _navigation = stubGlobal("navigation", nav);
+    const captureWindowRect = vi.fn(async () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    using _bridge = stubGlobal("desktopBridge", { captureWindowRect });
+
+    await using screen = await render(<div />);
+    const router = screen.router!;
+    const pane = document.createElement("main");
+    pane.dataset.slot = "sidebar-inset";
+    pane.style.cssText = "position: relative; width: 400px; height: 300px; overflow: hidden;";
+    const content = document.createElement("div");
+    content.dataset.historySwipeContent = "";
+    content.style.cssText = "width: 400px; height: 300px;";
+    pane.appendChild(content);
+    screen.container.appendChild(pane);
+    (
+      pane as HTMLElement & {
+        startViewTransition?: (update: () => Promise<void> | void) => ViewTransition;
+      }
+    ).startViewTransition = (update) => {
+      const finished = Promise.resolve(update());
+      return {
+        finished,
+        ready: Promise.resolve(),
+        updateCallbackDone: finished,
+        skipTransition: vi.fn(),
+      } as unknown as ViewTransition;
+    };
+
+    let activePath = prevPath;
+    using _state = vi
+      .spyOn(router, "state", "get")
+      .mockImplementation(() => ({ location: { pathname: activePath } }) as never);
+    using _match = vi.spyOn(router, "matchRoutes").mockImplementation((pathname) => {
+      const path = typeof pathname === "string" ? pathname : pathname.pathname;
+      const parts = path.split("/").filter(Boolean);
+      return [{ params: { environmentId: parts[0], threadId: parts[1] } }] as never;
+    });
+
+    await captureCurrentPaneSnapshot(router);
+    expect(captureWindowRect).toHaveBeenCalledTimes(1);
+
+    activePath = currentPath;
+    const motion = startHistorySwipeMotion(router, "back", 120, 0);
+    expect(motion).not.toBeNull();
+
+    const backdrop = pane.querySelector<HTMLElement>("[data-history-swipe-backdrop]");
+    expect(backdrop).not.toBeNull();
+    expect(backdrop?.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
+    expect(content.dataset.historySwipeDragging).toBe("back");
+
+    await motion!.cancel();
+    expect(pane.querySelector("[data-history-swipe-backdrop]")).toBeNull();
+    expect(content.dataset.historySwipeDragging).toBeUndefined();
+    clearHistorySwipeSnapshots();
   });
 });

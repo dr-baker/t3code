@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } fr
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -42,7 +42,9 @@ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
+import { getAdjacentHistoryThread } from "../historySwipeTransition";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -132,8 +134,12 @@ function HistoryNavigationButton({
   direction: HistoryDirection;
   onBackdrop: boolean;
 }) {
+  const router = useRouter();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const enabled = useCanNavigateHistory(direction);
+  const threadPrefetch = useThreadIntentPrefetch(() =>
+    enabled ? (getAdjacentHistoryThread(router, direction)?.threadRef ?? null) : null,
+  );
   const gt = useGT();
   const label = direction === "back" ? gt("Go back") : gt("Go forward");
   const shortcutLabel = shortcutLabelForCommand(
@@ -151,7 +157,11 @@ function HistoryNavigationButton({
             onBackdrop && "relative top-auto translate-y-0",
           )}
           disabled={!enabled}
-          onClick={() => navigateHistory(direction)}
+          onClick={() => {
+            threadPrefetch.onPointerLeave();
+            navigateHistory(direction);
+          }}
+          {...threadPrefetch}
           size="icon-sm"
           variant={onBackdrop ? "media-navigation" : "ghost"}
         />

@@ -519,6 +519,53 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const WindowCaptureRect = Schema.Struct({
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+});
+
+export const captureWindowRect = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CAPTURE_WINDOW_RECT_CHANNEL,
+  payload: WindowCaptureRect,
+  result: Schema.NullOr(Schema.Uint8Array),
+  handler: Effect.fn("desktop.ipc.window.captureWindowRect")(function* (rect, event) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const window = yield* electronWindow.main;
+    if (
+      event === undefined ||
+      Option.isNone(window) ||
+      window.value.webContents.id !== event.sender.id ||
+      window.value.isDestroyed() ||
+      !window.value.isVisible()
+    ) {
+      return null;
+    }
+    const zoom = window.value.webContents.getZoomFactor();
+    const viewport = window.value.getContentBounds();
+    const x = Math.max(0, Math.round(rect.x * zoom));
+    const y = Math.max(0, Math.round(rect.y * zoom));
+    const bounds = {
+      x,
+      y,
+      width: Math.min(viewport.width, Math.round((rect.x + rect.width) * zoom)) - x,
+      height: Math.min(viewport.height, Math.round((rect.y + rect.height) * zoom)) - y,
+    };
+    if (bounds.width <= 0 || bounds.height <= 0) return null;
+    return yield* Effect.promise(() =>
+      window.value.webContents.capturePage(bounds).then(
+        (image) => {
+          if (image.isEmpty()) return null;
+          const bytes = image.toJPEG(85);
+          return bytes.length === 0 ? null : new Uint8Array(bytes);
+        },
+        () => null,
+      ),
+    );
+  }),
+});
+
 const htmlFullscreenStates = new WeakMap<
   Electron.BrowserWindow,
   { owned: boolean; leaving: boolean }

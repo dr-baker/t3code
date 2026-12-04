@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useRef } from "react";
 
@@ -9,31 +10,41 @@ const INTENT_DELAY_MS = 150;
 const RELEASE_DELAY_MS = 1_000;
 
 /**
- * Loads a thread's detail once the pointer rests on its row, or at pointerdown, so the click
+ * Loads a thread's detail once the pointer rests on its trigger, or at pointerdown, so the click
  * renders the timeline in its first frame instead of an empty one. The opened thread holds its own
- * subscription, so the row lets go soon after the pointer leaves.
+ * subscription, so the trigger lets go soon after the pointer leaves.
  */
-export function useThreadIntentPrefetch(threadRef: ScopedThreadRef) {
+export function useThreadIntentPrefetch(target: ScopedThreadRef | (() => ScopedThreadRef | null)) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const release = useRef<(() => void) | null>(null);
+  const held = useRef<{ key: string; release: () => void } | null>(null);
   const stop = () => {
     clearTimeout(timer.current);
-    release.current?.();
-    release.current = null;
+    held.current?.release();
+    held.current = null;
   };
   const start = () => {
     clearTimeout(timer.current);
-    if (release.current !== null) return;
-    release.current = appAtomRegistry.mount(
-      environmentThreadStateAtom(threadRef.environmentId, threadRef.threadId),
-    );
+    const threadRef = typeof target === "function" ? target() : target;
+    if (threadRef === null) {
+      stop();
+      return;
+    }
+    const key = scopedThreadKey(threadRef);
+    if (held.current?.key === key) return;
+    held.current?.release();
+    held.current = {
+      key,
+      release: appAtomRegistry.mount(
+        environmentThreadStateAtom(threadRef.environmentId, threadRef.threadId),
+      ),
+    };
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases a held thread subscription when the row unmounts
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases a held thread subscription when the trigger unmounts
   useEffect(
     () => () => {
       clearTimeout(timer.current);
-      release.current?.();
-      release.current = null;
+      held.current?.release();
+      held.current = null;
     },
     [],
   );
@@ -41,11 +52,11 @@ export function useThreadIntentPrefetch(threadRef: ScopedThreadRef) {
     onPointerEnter: (event: React.PointerEvent) => {
       if (event.pointerType !== "mouse") return;
       clearTimeout(timer.current);
-      timer.current = setTimeout(start, release.current === null ? INTENT_DELAY_MS : 0);
+      timer.current = setTimeout(start, held.current === null ? INTENT_DELAY_MS : 0);
     },
     onPointerLeave: () => {
       clearTimeout(timer.current);
-      if (release.current !== null) timer.current = setTimeout(stop, RELEASE_DELAY_MS);
+      if (held.current !== null) timer.current = setTimeout(stop, RELEASE_DELAY_MS);
     },
     onPointerDown: start,
   };

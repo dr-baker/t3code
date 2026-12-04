@@ -3,9 +3,15 @@ import { useRouter } from "@tanstack/react-router";
 import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { startHistorySwipeMotion } from "./historySwipeTransition";
+import {
+  captureCurrentPaneSnapshot,
+  getAdjacentHistoryThread,
+  startHistorySwipeMotion,
+} from "./historySwipeTransition";
 import { cn, isMacPlatform } from "../lib/utils";
 import { canNavigateHistory, navigateHistory, type HistoryDirection } from "../navigationHistory";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentThreadStateAtom } from "../state/threads";
 
 const SWIPE_TRIGGER_DISTANCE = 120;
 // Movement needed before the gesture picks an axis; first events are often diagonal.
@@ -16,6 +22,9 @@ const SWIPE_HORIZONTAL_DOMINANCE = 2;
 const SWIPE_DOMINANCE_DISTANCE = 30;
 const MOMENTUM_SAMPLE_SIZE = 5;
 const NATIVE_TIMESTAMP_TOLERANCE_MS = 4;
+const PREFETCH_HANDOFF_MS = 1_000;
+const SNAPSHOT_SETTLE_DELAY_MS = 800;
+const SNAPSHOT_POINTER_THROTTLE_MS = 500;
 
 type NativeRelease = Extract<TrackpadScrollPhase, { kind: "end" }>;
 type NativeContact = { at: number; ending?: NativeRelease };
@@ -145,7 +154,25 @@ export function HistorySwipeNavigation() {
     let unclaimedFrame: number | undefined;
     let releaseFrame: number | undefined;
     let motion: ReturnType<typeof startHistorySwipeMotion> = null;
+    let releasePrefetch: (() => void) | undefined;
+    let prefetchReleaseTimer: number | undefined;
 
+    const clearPrefetch = () => {
+      if (prefetchReleaseTimer !== undefined) {
+        clearTimeout(prefetchReleaseTimer);
+        prefetchReleaseTimer = undefined;
+      }
+      releasePrefetch?.();
+      releasePrefetch = undefined;
+    };
+    const warmTarget = (direction: HistoryDirection) => {
+      clearPrefetch();
+      const adjacent = getAdjacentHistoryThread(router, direction);
+      if (!adjacent) return;
+      releasePrefetch = appAtomRegistry.mount(
+        environmentThreadStateAtom(adjacent.threadRef.environmentId, adjacent.threadRef.threadId),
+      );
+    };
     const hideIndicator = () =>
       setSwipe((current) =>
         current === null || !current.tracking ? current : { ...current, tracking: false },
@@ -155,6 +182,10 @@ export function HistorySwipeNavigation() {
       gesture = { kind: "ignored" };
       if (swipe?.kind !== "tracking") return;
       const activeMotion = motion;
+      const activePrefetch = releasePrefetch;
+      const releaseCommittedPrefetch = () => {
+        if (releasePrefetch === activePrefetch) clearPrefetch();
+      };
       const distance = native
         ? swipe.direction === "back"
           ? -native.deltaX
@@ -167,16 +198,23 @@ export function HistorySwipeNavigation() {
       ) {
         const navigate = () => navigateHistory(swipe.direction);
         if (activeMotion) {
-          void activeMotion.commit(navigate).then(() => {
+          void activeMotion.commit(navigate).finally(() => {
             if (motion === activeMotion) motion = null;
+            releaseCommittedPrefetch();
           });
         } else {
           navigate();
+          if (activePrefetch) {
+            prefetchReleaseTimer = window.setTimeout(releaseCommittedPrefetch, PREFETCH_HANDOFF_MS);
+          }
         }
-      } else if (activeMotion) {
-        void activeMotion.cancel().then(() => {
-          if (motion === activeMotion) motion = null;
-        });
+      } else {
+        clearPrefetch();
+        if (activeMotion) {
+          void activeMotion.cancel().then(() => {
+            if (motion === activeMotion) motion = null;
+          });
+        }
       }
       if (!activeMotion) hideIndicator();
     };
@@ -266,6 +304,7 @@ export function HistorySwipeNavigation() {
         });
         if (gesture.kind === "ignored") return;
         const offset = motion?.interrupt() ?? 0;
+        warmTarget(gesture.direction);
         motion = startHistorySwipeMotion(router, gesture.direction, SWIPE_TRIGGER_DISTANCE, offset);
         if (motion) hideIndicator();
       } else {
@@ -321,12 +360,43 @@ export function HistorySwipeNavigation() {
         cancelGesture();
       }
     });
+    let snapshotTimer: number | undefined;
+    let lastPointerSnapshotAt = 0;
+    const scheduleSettleSnapshot = () => {
+      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
+      snapshotTimer = window.setTimeout(() => {
+        snapshotTimer = undefined;
+        void captureCurrentPaneSnapshot(router);
+      }, SNAPSHOT_SETTLE_DELAY_MS);
+    };
+    const onPointerDownOutsideChat = (event: PointerEvent) => {
+      if (
+        event.button !== 0 ||
+        performance.now() - lastPointerSnapshotAt < SNAPSHOT_POINTER_THROTTLE_MS
+      ) {
+        return;
+      }
+      const content = document.querySelector("[data-history-swipe-content]");
+      if (!content || event.composedPath().includes(content)) return;
+      lastPointerSnapshotAt = performance.now();
+      void captureCurrentPaneSnapshot(router);
+    };
+    const unsubscribeRouteRendered = router.subscribe("onRendered", scheduleSettleSnapshot);
+    scheduleSettleSnapshot();
+    window.addEventListener("pointerdown", onPointerDownOutsideChat, {
+      capture: true,
+      passive: true,
+    });
     window.addEventListener("wheel", onWheel, { capture: true, passive: true });
     window.addEventListener("blur", cancelGesture);
     window.navigation?.addEventListener("currententrychange", cancelGesture);
     return () => {
+      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
+      unsubscribeRouteRendered();
+      window.removeEventListener("pointerdown", onPointerDownOutsideChat, { capture: true });
       clearUnclaimedWheel();
       clearReleaseFrame();
+      clearPrefetch();
       motion?.interrupt();
       unsubscribeScrollPhase?.();
       window.removeEventListener("blur", cancelGesture);
