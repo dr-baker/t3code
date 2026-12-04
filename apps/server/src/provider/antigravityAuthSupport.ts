@@ -479,12 +479,14 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
       ],
       { concurrency: "unbounded" },
     );
+    // Electron can log a code-signing diagnostic before the helper writes its marker.
+    const expectedMarkerLine = `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"\n`;
     if (
       Number(exitCode) !== 0 ||
       stdout.bytes !== 0 ||
       stdout.truncated ||
       stderr.truncated ||
-      stderr.text !== `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"\n`
+      !`\n${stderr.text}`.includes(`\n${expectedMarkerLine}`)
     ) {
       return yield* authSupportError("Antigravity browser suppression could not be verified.");
     }

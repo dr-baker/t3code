@@ -754,7 +754,8 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
     }),
   );
 
-  const preflightHelper = (exitDelay: Effect.Effect<void>) => {
+  const preflightMarkerLine = `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"https://example.invalid/t3-antigravity-browser-preflight"\n`;
+  const preflightHelper = (exitDelay: Effect.Effect<void>, stderr = preflightMarkerLine) => {
     const spawns = { count: 0 };
     const started = Deferred.makeUnsafe<void>();
     const spawner = ChildProcessSpawner.make(() =>
@@ -771,11 +772,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
           unref: Effect.succeed(Effect.void),
           stdin: Sink.drain,
           stdout: Stream.empty,
-          stderr: Stream.encodeText(
-            Stream.make(
-              `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"https://example.invalid/t3-antigravity-browser-preflight"\n`,
-            ),
-          ),
+          stderr: Stream.encodeText(Stream.make(stderr)),
           all: Stream.empty,
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
@@ -800,6 +797,20 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       baseEnv: {},
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
   });
+
+  it.effect("accepts the exact browser helper marker amid Electron diagnostics", () =>
+    Effect.gen(function* () {
+      const diagnostic = "SecCodeCopyGuestWithAttributes: ENOENT: No such file or directory\n";
+      const helper = preflightHelper(Effect.void, diagnostic + preflightMarkerLine);
+      yield* prepareWithHelper("/fake/electron", helper.spawner);
+
+      const invalid = preflightHelper(Effect.void, diagnostic + `prefixed ${preflightMarkerLine}`);
+      const result = yield* prepareWithHelper("/fake/electron", invalid.spawner).pipe(
+        Effect.result,
+      );
+      expect(Result.isFailure(result)).toBe(true);
+    }),
+  );
 
   it.effect("allows a browser preflight that takes longer than five seconds", () =>
     Effect.gen(function* () {
