@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import {
   captureCurrentPaneSnapshot,
   getAdjacentHistoryThread,
+  prewarmBackHistoryBackdrop,
+  releaseWarmedHistoryBackdrop,
   startHistorySwipeMotion,
 } from "./historySwipeTransition";
 import { cn, isMacPlatform } from "../lib/utils";
@@ -363,11 +365,16 @@ export function HistorySwipeNavigation() {
     let snapshotTimer: number | undefined;
     let lastPointerSnapshotAt = 0;
     const scheduleSettleSnapshot = () => {
+      prewarmBackHistoryBackdrop(router);
       if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
       snapshotTimer = window.setTimeout(() => {
         snapshotTimer = undefined;
         void captureCurrentPaneSnapshot(router);
       }, SNAPSHOT_SETTLE_DELAY_MS);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") releaseWarmedHistoryBackdrop();
+      else prewarmBackHistoryBackdrop(router);
     };
     const onPointerDownOutsideChat = (event: PointerEvent) => {
       if (
@@ -383,6 +390,7 @@ export function HistorySwipeNavigation() {
     };
     const unsubscribeRouteRendered = router.subscribe("onRendered", scheduleSettleSnapshot);
     scheduleSettleSnapshot();
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pointerdown", onPointerDownOutsideChat, {
       capture: true,
       passive: true,
@@ -393,6 +401,8 @@ export function HistorySwipeNavigation() {
     return () => {
       if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
       unsubscribeRouteRendered();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      releaseWarmedHistoryBackdrop();
       window.removeEventListener("pointerdown", onPointerDownOutsideChat, { capture: true });
       clearUnclaimedWheel();
       clearReleaseFrame();

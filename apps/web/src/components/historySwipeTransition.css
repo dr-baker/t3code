@@ -31,13 +31,13 @@
 
 [data-history-swipe-dragging="back"] {
   box-shadow:
-    -10px 0 28px rgb(0 0 0 / 0.16),
+    -6px 0 18px rgb(0 0 0 / 0.14),
     -1px 0 0 rgb(0 0 0 / 0.08);
 }
 
 [data-history-swipe-dragging="forward"] {
   box-shadow:
-    10px 0 28px rgb(0 0 0 / 0.16),
+    6px 0 18px rgb(0 0 0 / 0.14),
     1px 0 0 rgb(0 0 0 / 0.08);
 }
 
@@ -55,14 +55,6 @@
   --history-swipe-enter: var(--history-swipe-remainder);
   --history-swipe-exit: calc(-1 * var(--history-swipe-remainder));
   --history-swipe-old-clip: inset(0 var(--history-swipe-offset) 0 0);
-}
-
-[data-history-swipe-peek="true"][data-history-swipe="back"] {
-  --history-swipe-enter: calc(-0.25 * var(--history-swipe-remainder));
-}
-
-[data-history-swipe-peek="true"][data-history-swipe="forward"] {
-  --history-swipe-enter: calc(0.25 * var(--history-swipe-remainder));
 }
 
 [data-history-swipe]::view-transition-group(root) {
@@ -84,14 +76,6 @@
 
 [data-history-swipe]::view-transition-new(root) {
   animation-name: history-swipe-enter;
-}
-
-[data-history-swipe-peek="true"]::view-transition-old(root) {
-  z-index: 2;
-}
-
-[data-history-swipe-peek="true"]::view-transition-new(root) {
-  z-index: 1;
 }
 
 @keyframes history-swipe-exit {

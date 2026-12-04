@@ -15,7 +15,10 @@ const MOTION = {
   parallaxFraction: 0.25,
   scrimMaxOpacity: 0.12,
   snapBackMs: 140,
+  exitMinMs: 120,
+  exitExtraMs: 80,
   routeRenderBudgetMs: 120,
+  backdropRevealBudgetMs: 180,
   easing: "cubic-bezier(0.23, 1, 0.32, 1)",
 };
 
@@ -35,6 +38,7 @@ interface SwipeBackdrop {
 }
 
 const paneSnapshots = new Map<string, PaneSnapshot>();
+let warmedBackdrop: { pathname: string; url: string; img: HTMLImageElement } | null = null;
 let captureInFlight = false;
 
 function isDarkTheme(): boolean {
@@ -54,17 +58,22 @@ function getSwipePane(): { content: HTMLElement; pane: HTMLElement } | null {
   return { content, pane };
 }
 
+function revokeSnapshotUrl(url: string) {
+  if (warmedBackdrop?.url === url) warmedBackdrop = null;
+  URL.revokeObjectURL(url);
+}
+
 function storePaneSnapshot(pathname: string, snapshot: PaneSnapshot) {
   const previous = paneSnapshots.get(pathname);
   if (previous) {
-    URL.revokeObjectURL(previous.url);
+    revokeSnapshotUrl(previous.url);
     paneSnapshots.delete(pathname);
   }
   paneSnapshots.set(pathname, snapshot);
   while (paneSnapshots.size > MAX_PANE_SNAPSHOTS) {
     const oldest = paneSnapshots.entries().next().value;
     if (!oldest) break;
-    URL.revokeObjectURL(oldest[1].url);
+    revokeSnapshotUrl(oldest[1].url);
     paneSnapshots.delete(oldest[0]);
   }
 }
@@ -85,6 +94,39 @@ function getMatchingPaneSnapshot(pathname: string, pane: HTMLElement): PaneSnaps
 export function clearHistorySwipeSnapshots() {
   for (const snapshot of paneSnapshots.values()) URL.revokeObjectURL(snapshot.url);
   paneSnapshots.clear();
+  warmedBackdrop = null;
+}
+
+export function releaseWarmedHistoryBackdrop() {
+  warmedBackdrop = null;
+}
+
+/** Pre-decodes only the immediate back thread's snapshot so frame 1 of a swipe has zero decode hitch. */
+export function prewarmBackHistoryBackdrop(router: AnyRouter) {
+  if (
+    document.visibilityState !== "visible" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    warmedBackdrop = null;
+    return;
+  }
+  const adjacent = getAdjacentHistoryThread(router, "back");
+  const elements = adjacent ? getSwipePane() : null;
+  const snapshot =
+    adjacent && elements ? getMatchingPaneSnapshot(adjacent.pathname, elements.pane) : null;
+  if (!adjacent || !snapshot) {
+    warmedBackdrop = null;
+    return;
+  }
+  if (warmedBackdrop?.pathname === adjacent.pathname && warmedBackdrop.url === snapshot.url) {
+    return;
+  }
+  const img = new Image();
+  img.alt = "";
+  img.decoding = "async";
+  img.src = snapshot.url;
+  void img.decode().catch(() => undefined);
+  warmedBackdrop = { pathname: adjacent.pathname, url: snapshot.url, img };
 }
 
 export async function captureCurrentPaneSnapshot(router: AnyRouter): Promise<void> {
@@ -145,14 +187,20 @@ export async function captureCurrentPaneSnapshot(router: AnyRouter): Promise<voi
   }
 }
 
-function mountSwipeBackdrop(pane: HTMLElement, url: string): SwipeBackdrop {
+function mountSwipeBackdrop(pane: HTMLElement, pathname: string, url: string): SwipeBackdrop {
   const root = document.createElement("div");
   root.dataset.historySwipeBackdrop = "";
   root.setAttribute("aria-hidden", "true");
-  const img = document.createElement("img");
-  img.src = url;
-  img.alt = "";
-  img.decoding = "sync";
+  let img: HTMLImageElement;
+  if (warmedBackdrop?.pathname === pathname && warmedBackdrop.url === url) {
+    img = warmedBackdrop.img;
+    img.style.removeProperty("transform");
+  } else {
+    img = document.createElement("img");
+    img.src = url;
+    img.alt = "";
+    img.decoding = "async";
+  }
   const scrim = document.createElement("div");
   scrim.dataset.historySwipeScrim = "";
   root.append(img, scrim);
@@ -210,7 +258,7 @@ export function startHistorySwipeMotion(
   const { current, next, pathname, threadRef } = entries;
   const stateAtom = environmentThreadStateAtom(threadRef.environmentId, threadRef.threadId);
   const snapshot = getMatchingPaneSnapshot(pathname, pane);
-  const backdrop = snapshot ? mountSwipeBackdrop(pane, snapshot.url) : null;
+  const backdrop = snapshot ? mountSwipeBackdrop(pane, pathname, snapshot.url) : null;
   const paneWidth = Math.max(1, pane.clientWidth);
   const dragFraction = backdrop ? MOTION.peekDragFraction : MOTION.maxDragFraction;
   const maxDistance = Math.max(triggerDistance, paneWidth * dragFraction);
@@ -233,12 +281,24 @@ export function startHistorySwipeMotion(
   let snapBack: Animation | undefined;
   let snapBackBackdrop: Animation | undefined;
   let snapBackScrim: Animation | undefined;
+  let exitContent: Animation | undefined;
+  let exitBackdrop: Animation | undefined;
+  let exitScrim: Animation | undefined;
+  let pendingNavigate: (() => void) | undefined;
   let transition: ViewTransition | undefined;
   let interrupted = false;
   let finishWaiting: (() => void) | undefined;
 
   const removeBackdrop = () => {
     backdrop?.root.remove();
+  };
+  const cancelExitAnimations = () => {
+    exitContent?.cancel();
+    exitBackdrop?.cancel();
+    exitScrim?.cancel();
+    exitContent = undefined;
+    exitBackdrop = undefined;
+    exitScrim = undefined;
   };
   const stopTracking = () => {
     if (frame !== null) cancelAnimationFrame(frame);
@@ -248,9 +308,77 @@ export function startHistorySwipeMotion(
   };
   const clearTransition = () => {
     delete pane.dataset.historySwipe;
-    delete pane.dataset.historySwipePeek;
     pane.style.removeProperty("--history-swipe-offset");
   };
+  const isCaptureReady = () =>
+    window.navigation.currentEntry?.key === next.key &&
+    pane.querySelector("[data-history-swipe-content]") !== null &&
+    pane.querySelector("webview") === null &&
+    pane.querySelector('[data-timeline-loading="true"]') === null;
+  const waitForNextThreadRender = (
+    navigate: () => void,
+    budgetMs: number,
+    onSkip?: () => void,
+    waitPaintFrame = false,
+  ) =>
+    new Promise<void>((resolve) => {
+      let unsubscribeRoute: (() => void) | undefined;
+      let unsubscribeThread: (() => void) | undefined;
+      let paintFrame: number | undefined;
+      const finish = () => {
+        finishWaiting = undefined;
+        clearTimeout(timeout);
+        if (paintFrame !== undefined) {
+          cancelAnimationFrame(paintFrame);
+          paintFrame = undefined;
+        }
+        unsubscribeThread?.();
+        unsubscribeThread = undefined;
+        unsubscribeRoute?.();
+        unsubscribeRoute = undefined;
+        resolve();
+      };
+      const finishAfterPaint = () => {
+        paintFrame = undefined;
+        if (!isCaptureReady()) onSkip?.();
+        finish();
+      };
+      unsubscribeRoute = router.subscribe("onRendered", () => {
+        unsubscribeRoute?.();
+        unsubscribeRoute = undefined;
+        if (
+          window.navigation.currentEntry?.key !== next.key ||
+          pane.querySelector("webview") !== null
+        ) {
+          onSkip?.();
+          finish();
+          return;
+        }
+        if (isCaptureReady()) {
+          if (waitPaintFrame) paintFrame = requestAnimationFrame(finishAfterPaint);
+          else finish();
+          return;
+        }
+        if (isThreadStateReady(appAtomRegistry.get(stateAtom))) {
+          onSkip?.();
+          finish();
+          return;
+        }
+        // Wait for a cold thread's warmed snapshot so the incoming chat is rendered before reveal.
+        unsubscribeThread = appAtomRegistry.subscribe(stateAtom, (result) => {
+          if (!isThreadStateReady(result)) return;
+          unsubscribeThread?.();
+          unsubscribeThread = undefined;
+          paintFrame = requestAnimationFrame(finishAfterPaint);
+        });
+      });
+      const timeout = window.setTimeout(() => {
+        onSkip?.();
+        finish();
+      }, budgetMs);
+      finishWaiting = finish;
+      navigate();
+    });
   const cancel = async () => {
     const currentTransform = content.style.transform;
     const currentBackdropTransform = backdrop?.img.style.transform;
@@ -286,16 +414,62 @@ export function startHistorySwipeMotion(
       navigate();
       return;
     }
-    // Capture the pane in its last painted position so the slide starts where the drag left it.
+    if (backdrop) {
+      if (window.navigation.currentEntry?.key !== current.key) {
+        stopTracking();
+        removeBackdrop();
+        return;
+      }
+      // Run the exit slide immediately on the compositor so finger release never pauses for React render.
+      const startOffset = paintedOffset * sign < 0 ? 0 : paintedOffset;
+      const absOffset = Math.min(paneWidth, Math.abs(startOffset));
+      const startParallax = -sign * Math.round((paneWidth - absOffset) * MOTION.parallaxFraction);
+      const startScrim = MOTION.scrimMaxOpacity * (1 - absOffset / paneWidth);
+      const duration = Math.round(
+        MOTION.exitMinMs + MOTION.exitExtraMs * (1 - absOffset / paneWidth),
+      );
+      const animOptions: KeyframeAnimationOptions = {
+        duration,
+        easing: MOTION.easing,
+        fill: "forwards",
+      };
+      pendingNavigate = navigate;
+      exitContent = content.animate(
+        [
+          { transform: `translateX(${startOffset}px)` },
+          { transform: `translateX(${sign * paneWidth}px)` },
+        ],
+        animOptions,
+      );
+      exitBackdrop = backdrop.img.animate(
+        [{ transform: `translateX(${startParallax}px)` }, { transform: "translateX(0px)" }],
+        animOptions,
+      );
+      exitScrim = backdrop.scrim.animate([{ opacity: startScrim }, { opacity: 0 }], animOptions);
+      await exitContent.finished.catch(() => undefined);
+      if (interrupted) return;
+      const runNavigate = pendingNavigate;
+      pendingNavigate = undefined;
+      // Cover the pane with the settled backdrop while React swaps ChatView underneath.
+      backdrop.img.style.transform = "none";
+      backdrop.scrim.style.opacity = "0";
+      backdrop.root.style.zIndex = "2";
+      cancelExitAnimations();
+      stopTracking();
+      if (window.navigation.currentEntry?.key !== current.key || !runNavigate) {
+        removeBackdrop();
+        return;
+      }
+      await waitForNextThreadRender(runNavigate, MOTION.backdropRevealBudgetMs, undefined, true);
+      removeBackdrop();
+      return;
+    }
+    // Fallback without a cached snapshot: capture the pane in its last painted position via View Transition.
     pane.dataset.historySwipe = direction;
-    if (backdrop) pane.dataset.historySwipePeek = "true";
     if (paintedOffset * sign < 0) stopTracking();
     pane.style.setProperty("--history-swipe-offset", `${Math.max(0, paintedOffset * sign)}px`);
     const update = () => {
-      if (!interrupted) {
-        stopTracking();
-        removeBackdrop();
-      }
+      if (!interrupted) stopTracking();
       if (window.navigation.currentEntry?.key !== current.key) {
         transition?.skipTransition();
         return;
@@ -304,68 +478,8 @@ export function startHistorySwipeMotion(
         navigate();
         return;
       }
-      return new Promise<void>((resolve) => {
-        let unsubscribeRoute: (() => void) | undefined;
-        let unsubscribeThread: (() => void) | undefined;
-        let paintFrame: number | undefined;
-        const finish = () => {
-          finishWaiting = undefined;
-          clearTimeout(timeout);
-          if (paintFrame !== undefined) {
-            cancelAnimationFrame(paintFrame);
-            paintFrame = undefined;
-          }
-          unsubscribeThread?.();
-          unsubscribeThread = undefined;
-          unsubscribeRoute?.();
-          unsubscribeRoute = undefined;
-          resolve();
-        };
-        const isCaptureReady = () =>
-          window.navigation.currentEntry?.key === next.key &&
-          pane.querySelector("[data-history-swipe-content]") !== null &&
-          pane.querySelector("webview") === null &&
-          pane.querySelector('[data-timeline-loading="true"]') === null;
-        const finishAfterPaint = () => {
-          paintFrame = undefined;
-          if (!isCaptureReady()) transition?.skipTransition();
-          finish();
-        };
-        unsubscribeRoute = router.subscribe("onRendered", () => {
-          unsubscribeRoute?.();
-          unsubscribeRoute = undefined;
-          if (
-            window.navigation.currentEntry?.key !== next.key ||
-            pane.querySelector("webview") !== null
-          ) {
-            transition?.skipTransition();
-            finish();
-            return;
-          }
-          if (isCaptureReady()) {
-            finish();
-            return;
-          }
-          if (isThreadStateReady(appAtomRegistry.get(stateAtom))) {
-            transition?.skipTransition();
-            finish();
-            return;
-          }
-          // Wait for a cold thread's warmed snapshot so the transition slides the chat in, not an empty loader.
-          unsubscribeThread = appAtomRegistry.subscribe(stateAtom, (result) => {
-            if (!isThreadStateReady(result)) return;
-            unsubscribeThread?.();
-            unsubscribeThread = undefined;
-            paintFrame = requestAnimationFrame(finishAfterPaint);
-          });
-        });
-        // A cold route can stay pending after the history entry changes. Thaw the pane promptly.
-        const timeout = window.setTimeout(() => {
-          transition?.skipTransition();
-          finish();
-        }, MOTION.routeRenderBudgetMs);
-        finishWaiting = finish;
-        navigate();
+      return waitForNextThreadRender(navigate, MOTION.routeRenderBudgetMs, () => {
+        transition?.skipTransition();
       });
     };
 
@@ -401,11 +515,17 @@ export function startHistorySwipeMotion(
           ? new DOMMatrix(getComputedStyle(content).transform).m41
           : 0;
       interrupted = true;
+      cancelExitAnimations();
       stopTracking();
       snapBack?.cancel();
       snapBackBackdrop?.cancel();
       snapBackScrim?.cancel();
       removeBackdrop();
+      const flushNavigate = pendingNavigate;
+      pendingNavigate = undefined;
+      if (flushNavigate && window.navigation.currentEntry?.key === current.key) {
+        flushNavigate();
+      }
       if (transition) {
         transition.skipTransition();
         clearTransition();

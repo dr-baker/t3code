@@ -14,6 +14,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import {
   captureCurrentPaneSnapshot,
   clearHistorySwipeSnapshots,
+  prewarmBackHistoryBackdrop,
   startHistorySwipeMotion,
 } from "./historySwipeTransition";
 
@@ -580,6 +581,91 @@ describe("HistorySwipeNavigation", () => {
     await motion!.cancel();
     expect(pane.querySelector("[data-history-swipe-backdrop]")).toBeNull();
     expect(content.dataset.historySwipeDragging).toBeUndefined();
+    clearHistorySwipeSnapshots();
+  });
+
+  it("commits a cached swipe on the compositor without blocking on startViewTransition", async () => {
+    clearHistorySwipeSnapshots();
+    const envId = EnvironmentId.make("env-1");
+    const prevThreadId = ThreadId.make("thread-prev");
+    const prevPath = `/${envId}/${prevThreadId}`;
+    const currentPath = `/${envId}/thread-current`;
+    const prevEntry = {
+      key: "prev",
+      index: 0,
+      sameDocument: true,
+      url: `http://localhost/#${prevPath}`,
+    };
+    const currentEntry = {
+      key: "current",
+      index: 1,
+      sameDocument: true,
+      url: `http://localhost/#${currentPath}`,
+    };
+    const nav = {
+      currentEntry,
+      entries: () => [prevEntry, currentEntry],
+      canGoBack: true,
+      canGoForward: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    using _navigation = stubGlobal("navigation", nav);
+    const captureWindowRect = vi.fn(async () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    using _bridge = stubGlobal("desktopBridge", { captureWindowRect });
+
+    await using screen = await render(<div />);
+    const router = screen.router!;
+    const pane = document.createElement("main");
+    pane.dataset.slot = "sidebar-inset";
+    pane.style.cssText = "position: relative; width: 400px; height: 300px; overflow: hidden;";
+    const content = document.createElement("div");
+    content.dataset.historySwipeContent = "";
+    content.style.cssText = "width: 400px; height: 300px;";
+    pane.appendChild(content);
+    screen.container.appendChild(pane);
+
+    const startViewTransition = vi.fn();
+    (
+      pane as HTMLElement & {
+        startViewTransition?: (update: () => Promise<void> | void) => ViewTransition;
+      }
+    ).startViewTransition = startViewTransition;
+
+    let activePath = prevPath;
+    using _state = vi
+      .spyOn(router, "state", "get")
+      .mockImplementation(() => ({ location: { pathname: activePath } }) as never);
+    using _match = vi.spyOn(router, "matchRoutes").mockImplementation((pathname) => {
+      const path = typeof pathname === "string" ? pathname : pathname.pathname;
+      const parts = path.split("/").filter(Boolean);
+      return [{ params: { environmentId: parts[0], threadId: parts[1] } }] as never;
+    });
+
+    let emitRendered: (() => void) | undefined;
+    using _routerSub = vi.spyOn(router, "subscribe").mockImplementation((event, listener) => {
+      if (event === "onRendered") emitRendered = () => listener({} as never);
+      return () => {
+        emitRendered = undefined;
+      };
+    });
+
+    await captureCurrentPaneSnapshot(router);
+    activePath = currentPath;
+    prewarmBackHistoryBackdrop(router);
+
+    const motion = startHistorySwipeMotion(router, "back", 120, 0);
+    expect(motion).not.toBeNull();
+
+    const navigated = vi.fn(() => {
+      nav.currentEntry = prevEntry;
+      emitRendered?.();
+    });
+    await motion!.commit(navigated);
+
+    expect(startViewTransition).not.toHaveBeenCalled();
+    expect(navigated).toHaveBeenCalledTimes(1);
+    expect(pane.querySelector("[data-history-swipe-backdrop]")).toBeNull();
     clearHistorySwipeSnapshots();
   });
 });
