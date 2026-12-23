@@ -130,6 +130,24 @@ describe("HistorySwipeNavigation", () => {
     expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);
   });
 
+  it.each([
+    ["a completed swipe goes back when momentum starts", [-70, -60], 1],
+    ["momentum cannot finish a reversed swipe", [-70, -60, 40, -5], 0],
+  ] as const)("%s", async (_name, deltas, navigations) => {
+    navigateHistory.mockReset();
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    await using screen = await render(<HistorySwipeNavigation />);
+    for (const deltaX of deltas) {
+      screen.container.dispatchEvent(new WheelEvent("wheel", { deltaX, bubbles: true }));
+    }
+    expect(navigateHistory).not.toHaveBeenCalled();
+    for (const deltaX of [-50, -31, 0]) {
+      const init = { deltaX, momentum: true, bubbles: true };
+      screen.container.dispatchEvent(new WheelEvent("wheel", init));
+      expect(navigateHistory).toHaveBeenCalledTimes(navigations);
+    }
+  });
+
   it("a horizontal mouse wheel tick off macOS keeps the thread", async () => {
     navigateHistory.mockReset();
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");

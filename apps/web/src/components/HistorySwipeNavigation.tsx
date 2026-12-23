@@ -11,7 +11,6 @@ const SWIPE_AXIS_LOCK_DISTANCE = 8;
 // it has moved far enough for its direction to be more than noise.
 const SWIPE_HORIZONTAL_DOMINANCE = 2;
 const SWIPE_DOMINANCE_DISTANCE = 30;
-const MOMENTUM_SAMPLE_SIZE = 5;
 const WHEEL_NOTCH_DELTA = 120;
 
 type SwipeBounds = { left: number; top: number; width: number; height: number };
@@ -29,7 +28,6 @@ type SwipeGesture =
       notchesOnly: boolean;
       direction: HistoryDirection;
       distance: number;
-      deltas: number[];
       travelX: number;
       travelY: number;
       y: number;
@@ -114,27 +112,11 @@ function lockSwipeAxis(
     notchesOnly,
     direction,
     distance: Math.abs(sumX),
-    deltas: [],
     travelX: Math.abs(sumX),
     travelY: Math.abs(sumY),
     y: pending.y,
     bounds: readMainContentBounds(),
   };
-}
-
-/**
- * macOS momentum after the fingers lift decays by a near-constant ratio per
- * event; finger movement is noisier. Deltas are signed along the swipe.
- */
-export function isMomentumTail(deltas: readonly number[]): boolean {
-  if (deltas.length < MOMENTUM_SAMPLE_SIZE) return false;
-  const recent = deltas.slice(-MOMENTUM_SAMPLE_SIZE);
-  if (recent.some((delta) => delta <= 0)) return false;
-  const ratios = recent.slice(1).map((delta, index) => delta / recent[index]!);
-  return (
-    ratios.every((ratio) => ratio >= 0.7 && ratio < 1) &&
-    Math.max(...ratios) - Math.min(...ratios) < 0.1
-  );
 }
 
 /**
@@ -176,6 +158,12 @@ export function HistorySwipeNavigation() {
         gesture = { kind: "ignored" };
         return;
       }
+      // Chromium sends gestureScrollEnd after inertia. Decide on the first momentum
+      // event, before its delta can push a short swipe over the threshold.
+      if ("momentum" in event && event.momentum === true) {
+        if (gesture?.kind === "tracking") release();
+        return;
+      }
       if (gesture === null) {
         gesture =
           event.ctrlKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL
@@ -207,8 +195,6 @@ export function HistorySwipeNavigation() {
           gesture = { kind: "ignored" };
           return hideIndicator();
         }
-        gesture.deltas = [...gesture.deltas.slice(1 - MOMENTUM_SAMPLE_SIZE), delta];
-        if (isMomentumTail(gesture.deltas)) return release();
         gesture.distance = Math.max(0, gesture.distance + delta);
       }
       if (gesture.notchesOnly) return;
